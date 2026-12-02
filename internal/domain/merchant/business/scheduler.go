@@ -133,6 +133,7 @@ func EvaluateAndSyncAllStoreStatuses(db *gorm.DB, hubs ...*realtime.Hub) {
 			if dataMap, ok := ev.Data.(map[string]interface{}); ok {
 				if bid, okID := dataMap["business_id"].(string); okID {
 					go realtime.BroadcastToBusinessTeam(db, wsHub, bid, ev)
+					go wsHub.BroadcastToRoom("business:"+bid, ev)
 				}
 			}
 		}

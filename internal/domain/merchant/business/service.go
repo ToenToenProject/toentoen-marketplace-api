@@ -126,7 +126,7 @@ func (s *businessService) emitBusinessStatusUpdated(businessID string) {
 		return
 	}
 	isOpenNow := utils.CalculateStoreStatus(biz.IsManuallyClosed, biz.Hours, biz.ConfirmedOpenDate, biz.ConfirmedOvertimeDate)
-	realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+	ev := realtime.WSEvent{
 		Type: "business_status_updated",
 		Data: map[string]interface{}{
 			"business_id":             biz.BusinessID,
@@ -136,7 +136,9 @@ func (s *businessService) emitBusinessStatusUpdated(businessID string) {
 			"confirmed_overtime_date": biz.ConfirmedOvertimeDate,
 			"updated_at":              time.Now(),
 		},
-	})
+	}
+	realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, ev)
+	s.hub.BroadcastToRoom("business:"+businessID, ev)
 }
 
 func toPointerOrNil(s string) *string {

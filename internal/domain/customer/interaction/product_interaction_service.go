@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 	"toentoen-backend/internal/domain/merchant/business"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/internal/domain/shared/permissions"
 	"toentoen-backend/pkg/database"
@@ -43,16 +45,22 @@ type ProductInteractionService interface {
 	ToggleUnifiedCommentLike(commentID, accountID string) (bool, error)
 	ToggleUnifiedReviewLike(reviewID, accountID string) (bool, error)
 	DeleteUnifiedComment(commentID, requesterID string) error
+	SetHub(hub *realtime.Hub)
 }
 
 type productInteractionService struct {
 	repo         ProductInteractionRepository
 	businessRepo business.BusinessRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewProductInteractionService(repo ProductInteractionRepository, businessRepo business.BusinessRepository, notifService notification.NotificationService) ProductInteractionService {
-	return &productInteractionService{repo, businessRepo, notifService}
+	return &productInteractionService{repo: repo, businessRepo: businessRepo, notifService: notifService}
+}
+
+func (s *productInteractionService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
 }
 
 func countWords(s string) int {
@@ -116,6 +124,28 @@ func (s *productInteractionService) AddProductReview(productID, accountID string
 
 	if err := s.repo.CreateProductReview(review); err != nil {
 		return err
+	}
+
+	if s.hub != nil {
+		go func() {
+			ev := realtime.WSEvent{
+				Type: "new_product_review",
+				Data: map[string]interface{}{
+					"product_id":  productID,
+					"review_id":   reviewID,
+					"business_id": businessID,
+					"account_id":  accountID,
+					"rating":      input.Rating,
+					"comment":     input.Comment,
+					"created_at":  time.Now(),
+				},
+			}
+			staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(businessID)
+			if len(staffIDs) > 0 {
+				s.hub.BroadcastToUsers(staffIDs, ev)
+			}
+			s.hub.BroadcastToRoom("product:"+productID, ev)
+		}()
 	}
 
 	if s.notifService != nil {
@@ -827,6 +857,31 @@ func (s *productInteractionService) AddReviewReply(reviewID, accountID string, i
 			return err
 		}
 
+		if s.hub != nil {
+			go func() {
+				ev := realtime.WSEvent{
+					Type: "new_review_reply",
+					Data: map[string]interface{}{
+						"review_id":           reviewID,
+						"comment_id":          commentID,
+						"product_id":          review.ProductID,
+						"business_id":         review.BusinessID,
+						"account_id":          accountID,
+						"content":             input.Content,
+						"reply_to_comment_id": replyToCommentID,
+						"created_at":          time.Now(),
+					},
+				}
+				staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(review.BusinessID)
+				recipients := append([]string{review.AccountID}, staffIDs...)
+				if input.RepliedToAccountID != nil && *input.RepliedToAccountID != "" {
+					recipients = append(recipients, *input.RepliedToAccountID)
+				}
+				s.hub.BroadcastToUsers(recipients, ev)
+				s.hub.BroadcastToRoom("review:"+reviewID, ev)
+			}()
+		}
+
 		if s.notifService != nil {
 			go func() {
 				data := map[string]interface{}{
@@ -907,6 +962,30 @@ func (s *productInteractionService) AddReviewReply(reviewID, accountID string, i
 		}
 
 		_ = database.DB.Model(&models.Review{}).Where("review_id = ?", reviewID).UpdateColumn("comment_count", gorm.Expr("comment_count + 1")).Error
+
+		if s.hub != nil {
+			go func() {
+				ev := realtime.WSEvent{
+					Type: "new_review_reply",
+					Data: map[string]interface{}{
+						"review_id":           reviewID,
+						"comment_id":          commentID,
+						"business_id":         bReview.BusinessID,
+						"account_id":          accountID,
+						"content":             input.Content,
+						"reply_to_comment_id": replyToCommentID,
+						"created_at":          time.Now(),
+					},
+				}
+				staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(bReview.BusinessID)
+				recipients := append([]string{bReview.AccountID}, staffIDs...)
+				if input.RepliedToAccountID != nil && *input.RepliedToAccountID != "" {
+					recipients = append(recipients, *input.RepliedToAccountID)
+				}
+				s.hub.BroadcastToUsers(recipients, ev)
+				s.hub.BroadcastToRoom("review:"+reviewID, ev)
+			}()
+		}
 
 		if s.notifService != nil {
 			go func() {
@@ -1053,6 +1132,32 @@ func (s *productInteractionService) AddProductComment(productID, accountID strin
 
 	if err := s.repo.CreateProductComment(comment); err != nil {
 		return err
+	}
+
+	if s.hub != nil {
+		go func() {
+			ev := realtime.WSEvent{
+				Type: "new_product_comment",
+				Data: map[string]interface{}{
+					"product_id":          productID,
+					"comment_id":          commentID,
+					"business_id":         businessID,
+					"account_id":          accountID,
+					"content":             input.Content,
+					"reply_to_comment_id": input.ReplyToCommentID,
+					"created_at":          time.Now(),
+				},
+			}
+			staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(businessID)
+			recipients := append([]string{}, staffIDs...)
+			if input.RepliedToAccountID != nil && *input.RepliedToAccountID != "" {
+				recipients = append(recipients, *input.RepliedToAccountID)
+			}
+			if len(recipients) > 0 {
+				s.hub.BroadcastToUsers(recipients, ev)
+			}
+			s.hub.BroadcastToRoom("product:"+productID, ev)
+		}()
 	}
 
 	if s.notifService != nil {

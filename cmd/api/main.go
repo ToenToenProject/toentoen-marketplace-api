@@ -167,6 +167,7 @@ func main() {
 
 	productInteractionRepo := interaction.NewProductInteractionRepository(database.DB)
 	productInteractionService := interaction.NewProductInteractionService(productInteractionRepo, businessRepo, notifService)
+	productInteractionService.SetHub(wsHub)
 	productInteractionHandler := interaction.NewProductInteractionHandler(productInteractionService)
 
 	postInteractionRepo := interaction.NewPostInteractionRepository(database.DB)

@@ -123,8 +123,8 @@ func (s *reviewService) CreateReview(customerID string, input models.CreateRevie
 	// Dispatch notification and real-time WebSocket event to store team.
 	go func() {
 		staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(input.BusinessID)
-		if s.hub != nil && len(staffIDs) > 0 {
-			s.hub.BroadcastToUsers(staffIDs, realtime.WSEvent{
+		if s.hub != nil {
+			ev := realtime.WSEvent{
 				Type: "new_review",
 				Data: map[string]interface{}{
 					"business_id": input.BusinessID,
@@ -134,7 +134,11 @@ func (s *reviewService) CreateReview(customerID string, input models.CreateRevie
 					"comment":     review.Comment,
 					"created_at":  time.Now(),
 				},
-			})
+			}
+			if len(staffIDs) > 0 {
+				s.hub.BroadcastToUsers(staffIDs, ev)
+			}
+			s.hub.BroadcastToRoom("business:"+input.BusinessID, ev)
 		}
 		data := map[string]interface{}{
 			"business_id": input.BusinessID,
@@ -248,6 +252,25 @@ func (s *reviewService) ReplyReview(accountID, role, reviewID string, input mode
 		recipientID := review.AccountID
 		if input.RepliedToAccountID != nil && *input.RepliedToAccountID != "" {
 			recipientID = *input.RepliedToAccountID
+		}
+
+		if s.hub != nil {
+			ev := realtime.WSEvent{
+				Type: "new_review_reply",
+				Data: map[string]interface{}{
+					"business_id":         review.BusinessID,
+					"review_id":           reviewID,
+					"comment_id":          comment.CommentID,
+					"account_id":          accountID,
+					"content":             input.Content,
+					"reply_to_comment_id": replyToCommentID,
+					"created_at":          time.Now(),
+				},
+			}
+			staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(review.BusinessID)
+			recipients := append([]string{recipientID, review.AccountID}, staffIDs...)
+			s.hub.BroadcastToUsers(recipients, ev)
+			s.hub.BroadcastToRoom("review:"+reviewID, ev)
 		}
 
 		data := map[string]interface{}{

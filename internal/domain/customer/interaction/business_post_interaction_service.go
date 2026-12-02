@@ -40,8 +40,20 @@ func (s *postInteractionService) SetHub(hub *realtime.Hub) {
 
 func (s *postInteractionService) TogglePostLike(postID, accountID string) (bool, error) {
 	isLiked, err := s.repo.TogglePostLike(postID, accountID)
-	if err == nil && isLiked {
-		go func() {
+	if err == nil {
+		if s.hub != nil {
+			go s.hub.BroadcastToRoom("post:"+postID, realtime.WSEvent{
+				Type: "post_like_updated",
+				Data: map[string]interface{}{
+					"post_id":    postID,
+					"is_liked":   isLiked,
+					"account_id": accountID,
+					"updated_at": time.Now(),
+				},
+			})
+		}
+		if isLiked {
+			go func() {
 			businessID, errB := s.repo.GetBusinessIDByPostID(postID)
 			if errB == nil {
 				staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(businessID)
@@ -61,6 +73,7 @@ func (s *postInteractionService) TogglePostLike(postID, accountID string) (bool,
 				)
 			}
 		}()
+		}
 	}
 	return isLiked, err
 }
@@ -125,6 +138,18 @@ func (s *postInteractionService) AddPostComment(postID, accountID string, input 
 					},
 				})
 			}
+			s.hub.BroadcastToRoom("post:"+postID, realtime.WSEvent{
+				Type: "new_post_comment",
+				Data: map[string]interface{}{
+					"business_id":         businessID,
+					"post_id":             postID,
+					"comment_id":          comment.CommentID,
+					"account_id":          accountID,
+					"content":             comment.Content,
+					"reply_to_comment_id": comment.ReplyToCommentID,
+					"created_at":          time.Now(),
+				},
+			})
 		}
 		if input.ReplyToCommentID != nil && parentComment != nil {
 			recipientID := parentComment.AccountID

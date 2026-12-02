@@ -31,8 +31,10 @@ type incomingMessage struct {
 // Hub coordinates active WebSocket client sessions and broadcasts.
 type Hub struct {
 	// clients: map[accountID] → set of *Client
-	clients map[string]map[*Client]bool
-	mu      sync.RWMutex
+	clients     map[string]map[*Client]bool
+	rooms       map[string]map[*Client]bool
+	clientRooms map[*Client]map[string]bool
+	mu          sync.RWMutex
 
 	register   chan *Client
 	unregister chan *Client
@@ -48,6 +50,8 @@ type Hub struct {
 func NewHub(rdb *redis.Client) *Hub {
 	return &Hub{
 		clients:         make(map[string]map[*Client]bool),
+		rooms:           make(map[string]map[*Client]bool),
+		clientRooms:     make(map[*Client]map[string]bool),
 		register:        make(chan *Client),
 		unregister:      make(chan *Client),
 		rdb:             rdb,
@@ -74,6 +78,11 @@ func (h *Hub) HandleIncomingMessage(client *Client, rawMsg []byte) {
 	}
 
 	if msg.Type == "" {
+		return
+	}
+
+	if msg.Type == "subscribe" || msg.Type == "unsubscribe" {
+		h.handleRoomSubscription(client, msg.Type, msg.Data)
 		return
 	}
 
@@ -123,6 +132,17 @@ func (h *Hub) Run() {
 					}
 				}
 			}
+			if joined, ok := h.clientRooms[client]; ok {
+				for room := range joined {
+					if members, exists := h.rooms[room]; exists {
+						delete(members, client)
+						if len(members) == 0 {
+							delete(h.rooms, room)
+						}
+					}
+				}
+				delete(h.clientRooms, client)
+			}
 			h.mu.Unlock()
 			log.Printf("🔴 WS disconnected: %s", client.AccountID)
 		}
@@ -131,7 +151,8 @@ func (h *Hub) Run() {
 
 // redisMessage wraps broadcast payloads dispatched over Redis Pub/Sub.
 type redisMessage struct {
-	TargetIDs []string `json:"target_ids"` // Daftar account_id tujuan
+	TargetIDs []string `json:"target_ids,omitempty"` // Daftar account_id tujuan
+	Room      string   `json:"room,omitempty"`       // Nama room/topic (e.g. post:PST-123, business:BUS-456)
 	Event     WSEvent  `json:"event"`
 }
 
@@ -156,7 +177,12 @@ func (h *Hub) subscribeRedis() {
 			continue
 		}
 
-		h.deliverToLocal(rm.TargetIDs, rm.Event)
+		if rm.Room != "" {
+			h.deliverToRoom(rm.Room, rm.Event)
+		}
+		if len(rm.TargetIDs) > 0 {
+			h.deliverToLocal(rm.TargetIDs, rm.Event)
+		}
 	}
 }
 
@@ -263,5 +289,123 @@ func (h *Hub) IsOnline(accountID string) bool {
 	defer h.mu.RUnlock()
 	conns, ok := h.clients[accountID]
 	return ok && len(conns) > 0
+}
+
+type roomSubscriptionPayload struct {
+	Room  string   `json:"room"`
+	Rooms []string `json:"rooms"`
+}
+
+func (h *Hub) handleRoomSubscription(client *Client, action string, raw json.RawMessage) {
+	var payload roomSubscriptionPayload
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &payload)
+	}
+	rooms := make([]string, 0, len(payload.Rooms)+1)
+	if payload.Room != "" {
+		rooms = append(rooms, payload.Room)
+	}
+	rooms = append(rooms, payload.Rooms...)
+	if len(rooms) == 0 {
+		return
+	}
+
+	if action == "subscribe" {
+		h.Subscribe(client, rooms...)
+		if data, err := json.Marshal(WSEvent{Type: "subscribed", Data: map[string]interface{}{"rooms": rooms}}); err == nil {
+			safeSend(client.Send, data)
+		}
+		return
+	}
+
+	h.Unsubscribe(client, rooms...)
+	if data, err := json.Marshal(WSEvent{Type: "unsubscribed", Data: map[string]interface{}{"rooms": rooms}}); err == nil {
+		safeSend(client.Send, data)
+	}
+}
+
+// Subscribe adds a client connection to one or more topic rooms (e.g. "post:PST-123", "business:BUS-456").
+func (h *Hub) Subscribe(client *Client, rooms ...string) {
+	if client == nil || len(rooms) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if h.clientRooms[client] == nil {
+		h.clientRooms[client] = make(map[string]bool)
+	}
+	for _, r := range rooms {
+		if r == "" || len(h.clientRooms[client]) >= 50 {
+			continue
+		}
+		if h.rooms[r] == nil {
+			h.rooms[r] = make(map[*Client]bool)
+		}
+		h.rooms[r][client] = true
+		h.clientRooms[client][r] = true
+	}
+}
+
+// Unsubscribe removes a client connection from one or more topic rooms.
+func (h *Hub) Unsubscribe(client *Client, rooms ...string) {
+	if client == nil || len(rooms) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for _, r := range rooms {
+		if r == "" {
+			continue
+		}
+		if members, ok := h.rooms[r]; ok {
+			delete(members, client)
+			if len(members) == 0 {
+				delete(h.rooms, r)
+			}
+		}
+		if joined, ok := h.clientRooms[client]; ok {
+			delete(joined, r)
+		}
+	}
+}
+
+// BroadcastToRoom sends an event to all clients currently subscribed to a room.
+func (h *Hub) BroadcastToRoom(room string, event WSEvent) {
+	if h == nil || room == "" {
+		return
+	}
+	if h.rdb == nil {
+		h.deliverToRoom(room, event)
+		return
+	}
+
+	rm := redisMessage{
+		Room:  room,
+		Event: event,
+	}
+	data, err := json.Marshal(rm)
+	if err != nil {
+		return
+	}
+	if err := h.rdb.Publish(context.Background(), redisChannel, data).Err(); err != nil {
+		h.deliverToRoom(room, event)
+	}
+}
+
+func (h *Hub) deliverToRoom(room string, event WSEvent) {
+	data, err := json.Marshal(event)
+	if err != nil {
+		return
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	if members, ok := h.rooms[room]; ok {
+		for client := range members {
+			safeSend(client.Send, data)
+		}
+	}
 }
 
