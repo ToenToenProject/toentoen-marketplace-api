@@ -690,9 +690,9 @@ func (s *authService) VerifyRegisterOTP(input models.VerifyRegisterOTPInput) (st
 				AccountID:    utils.GenerateUUID("ACC"),
 				PasswordHash: &pending.PasswordHash,
 				Role:         pending.Role,
-				Username:     utils.GenerateRandomUsername(pending.Identifier, pending.Role),
-				FirstName:    "New",
-				LastName:     "Account",
+				Username:     s.generateAvailableUsername(pending.Identifier, pending.Role),
+				FirstName:    utils.GenerateDefaultFirstName(pending.Identifier),
+				LastName:     "",
 				AuthProvider: "local",
 				LastLoginAt:  &now, // Sesi login langsung tercatat aktif
 			}
@@ -1626,9 +1626,9 @@ func (s *authService) CreateBusinessAdmin(ownerID string, input models.CreateBus
 		AccountID:     utils.GenerateUUID("ACC"),
 		PasswordHash:  &pwd,
 		Role:          "business_admin",
-		Username:      utils.GenerateRandomUsername(input.Identifier, "business_admin"),
-		FirstName:     "Business",
-		LastName:      "Admin",
+		Username:      s.generateAvailableUsername(input.Identifier, "business_admin"),
+		FirstName:     utils.GenerateDefaultFirstName(input.Identifier),
+		LastName:      "",
 		AuthProvider:  "local",
 		AccountStatus: "active",
 	}
@@ -1645,4 +1645,20 @@ func (s *authService) CreateBusinessAdmin(ownerID string, input models.CreateBus
 
 	account.PasswordHash = nil
 	return &account, nil
+}
+
+func (s *authService) generateAvailableUsername(identifier, role string) string {
+	base := utils.GenerateCleanBaseUsername(identifier)
+	group := models.RoleGroupOf(role)
+
+	if _, err := s.repo.FindByIdentifier(base, group); errors.Is(err, gorm.ErrRecordNotFound) {
+		return base
+	}
+	for i := 2; i <= 10; i++ {
+		candidate := fmt.Sprintf("%s_%d", base, i)
+		if _, err := s.repo.FindByIdentifier(candidate, group); errors.Is(err, gorm.ErrRecordNotFound) {
+			return candidate
+		}
+	}
+	return utils.GenerateRandomUsername(identifier, role)
 }
