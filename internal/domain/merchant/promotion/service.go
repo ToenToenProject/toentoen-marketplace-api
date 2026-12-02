@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/meilisearch"
@@ -26,11 +27,13 @@ type PromotionService interface {
 	PushPromotionNotification(requesterID, role, businessID, promotionID string) (*models.PushPromotionResponse, error)
 
 	RecordPromotionEvents(events []models.PromotionEvent) error
+	SetHub(hub *realtime.Hub)
 }
 
 type promotionService struct {
 	repo         PromotionRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewPromotionService(repo PromotionRepository, notifService notification.NotificationService) PromotionService {
@@ -38,6 +41,25 @@ func NewPromotionService(repo PromotionRepository, notifService notification.Not
 		repo:         repo,
 		notifService: notifService,
 	}
+}
+
+func (s *promotionService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
+}
+
+func (s *promotionService) emitPromotionUpdated(businessID, promotionID, status string) {
+	if s.hub == nil || database.DB == nil {
+		return
+	}
+	realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+		Type: "promotion_updated",
+		Data: map[string]interface{}{
+			"business_id":  businessID,
+			"promotion_id": promotionID,
+			"status":       status,
+			"updated_at":   time.Now(),
+		},
+	})
 }
 
 func (s *promotionService) checkManageAccess(accountID, role, businessID string) error {
@@ -324,6 +346,7 @@ func (s *promotionService) CreatePromotion(
 	// Push notifications are triggered via the promotional push endpoint.
 	go meilisearch.SyncBusiness(database.DB, businessID)
 	go meilisearch.SyncPromotion(database.DB, promotionID)
+	go s.emitPromotionUpdated(businessID, promotionID, string(promo.Status))
 
 	return s.GetPromotionDetail(requesterID, role, businessID, promotionID)
 }
@@ -1089,6 +1112,7 @@ func (s *promotionService) ExtendPromotion(
 
 	go meilisearch.SyncBusiness(database.DB, businessID)
 	go meilisearch.SyncPromotion(database.DB, promotionID)
+	go s.emitPromotionUpdated(businessID, promotionID, "stopped")
 	return nil
 }
 
@@ -1130,6 +1154,7 @@ func (s *promotionService) StopPromotion(requesterID, role, businessID, promotio
 
 	go meilisearch.SyncBusiness(database.DB, businessID)
 	go meilisearch.SyncPromotion(database.DB, promotionID)
+	go s.emitPromotionUpdated(businessID, promotionID, "stopped")
 	return nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 	"toentoen-backend/internal/config"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/utils"
 
@@ -21,11 +22,13 @@ type BusinessTransferService interface {
 	CancelTransfer(ownerID, businessID string) error
 	GetIncomingTransfers(targetAccountID string) ([]models.IncomingTransferListItem, error)
 	RespondTransfer(targetAccountID, transferID string, input models.RespondTransferInput) error
+	SetHub(hub *realtime.Hub)
 }
 
 type businessTransferService struct {
 	repo         BusinessTransferRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewBusinessTransferService(repo BusinessTransferRepository, notifService notification.NotificationService) BusinessTransferService {
@@ -33,6 +36,37 @@ func NewBusinessTransferService(repo BusinessTransferRepository, notifService no
 		repo:         repo,
 		notifService: notifService,
 	}
+}
+
+func (s *businessTransferService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
+}
+
+func (s *businessTransferService) emitTransferStatus(transferID, businessID, status, fromOwnerID, toAccountID string) {
+	if s.hub == nil {
+		return
+	}
+	recipients := make([]string, 0, 2)
+	if fromOwnerID != "" {
+		recipients = append(recipients, fromOwnerID)
+	}
+	if toAccountID != "" && toAccountID != fromOwnerID {
+		recipients = append(recipients, toAccountID)
+	}
+	if len(recipients) == 0 {
+		return
+	}
+	s.hub.BroadcastToUsers(recipients, realtime.WSEvent{
+		Type: "business_transfer_updated",
+		Data: map[string]interface{}{
+			"transfer_id":       transferID,
+			"business_id":       businessID,
+			"status":            status,
+			"current_owner_id":  fromOwnerID,
+			"target_account_id": toAccountID,
+			"updated_at":        time.Now(),
+		},
+	})
 }
 
 func (s *businessTransferService) CheckTarget(ownerID, businessID, targetIdentifier string) (*models.TransferTargetPreviewResponse, error) {
@@ -282,6 +316,8 @@ func (s *businessTransferService) VerifyOTPAndCreateTransfer(ownerID, businessID
 		s.notifService.SendNotification([]string{target.AccountID}, ownerID, "business_transfer_invitation", req.TransferID, title, body, data, nil)
 	}
 
+	s.emitTransferStatus(req.TransferID, businessID, "pending_acceptance", ownerID, target.AccountID)
+
 	return req, nil
 }
 
@@ -307,6 +343,8 @@ func (s *businessTransferService) CancelTransfer(ownerID, businessID string) err
 		}
 		s.notifService.SendNotification([]string{activeTransfer.TargetAccountID}, ownerID, "business_transfer_cancelled", activeTransfer.TransferID, title, body, data, nil)
 	}
+
+	s.emitTransferStatus(activeTransfer.TransferID, businessID, "cancelled", ownerID, activeTransfer.TargetAccountID)
 
 	return nil
 }
@@ -400,6 +438,8 @@ func (s *businessTransferService) RespondTransfer(targetAccountID, transferID st
 			s.notifService.SendNotification([]string{transfer.CurrentOwnerID}, targetAccountID, "business_transfer_rejected", transferID, title, body, nil, nil)
 		}
 
+		s.emitTransferStatus(transferID, transfer.BusinessID, "rejected", transfer.CurrentOwnerID, targetAccountID)
+
 		return nil
 	}
 
@@ -425,6 +465,8 @@ func (s *businessTransferService) RespondTransfer(targetAccountID, transferID st
 		bodyNew := fmt.Sprintf("Anda sekarang resmi menjadi pemilik toko '%s'. Toko telah ditambahkan ke dashboard Anda.", bizName)
 		s.notifService.SendNotification([]string{targetAccountID}, transfer.CurrentOwnerID, "business_transfer_accepted", transferID, titleNew, bodyNew, nil, nil)
 	}
+
+	s.emitTransferStatus(transferID, transfer.BusinessID, "accepted", transfer.CurrentOwnerID, targetAccountID)
 
 	return nil
 }

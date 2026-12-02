@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"toentoen-backend/internal/domain/merchant/business"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/utils"
 )
@@ -18,16 +20,22 @@ type PostInteractionService interface {
 	GetPostComments(postID, currentAccountID string) ([]models.CommentResponse, error)
 	TogglePostCommentLike(commentID, accountID string) (bool, error)
 	ReportPost(postID, accountID string, input models.CreatePostReportInput) error
+	SetHub(hub *realtime.Hub)
 }
 
 type postInteractionService struct {
 	repo         PostInteractionRepository
 	businessRepo business.BusinessRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewPostInteractionService(repo PostInteractionRepository, businessRepo business.BusinessRepository, notifService notification.NotificationService) PostInteractionService {
-	return &postInteractionService{repo, businessRepo, notifService}
+	return &postInteractionService{repo: repo, businessRepo: businessRepo, notifService: notifService}
+}
+
+func (s *postInteractionService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
 }
 
 func (s *postInteractionService) TogglePostLike(postID, accountID string) (bool, error) {
@@ -96,6 +104,28 @@ func (s *postInteractionService) AddPostComment(postID, accountID string, input 
 	}
 
 	go func() {
+		if s.hub != nil {
+			staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(businessID)
+			recipients := make([]string, 0, len(staffIDs)+1)
+			recipients = append(recipients, staffIDs...)
+			if parentComment != nil && parentComment.AccountID != "" {
+				recipients = append(recipients, parentComment.AccountID)
+			}
+			if len(recipients) > 0 {
+				s.hub.BroadcastToUsers(recipients, realtime.WSEvent{
+					Type: "new_post_comment",
+					Data: map[string]interface{}{
+						"business_id":         businessID,
+						"post_id":             postID,
+						"comment_id":          comment.CommentID,
+						"account_id":          accountID,
+						"content":             comment.Content,
+						"reply_to_comment_id": comment.ReplyToCommentID,
+						"created_at":          time.Now(),
+					},
+				})
+			}
+		}
 		if input.ReplyToCommentID != nil && parentComment != nil {
 			recipientID := parentComment.AccountID
 			if comment.RepliedToAccountID != nil && *comment.RepliedToAccountID != "" {

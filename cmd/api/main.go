@@ -143,6 +143,7 @@ func main() {
 	business.StartScheduleReminderWorker(businessRepo, notifService) // Jalankan worker pengingat jadwal & auto-close
 	business.StartStoreStatusSyncWorker(database.DB)                 // Jalankan worker evaluasi buka/tutup toko per menit ke Meilisearch
 	businessService := business.NewBusinessService(businessRepo, notifService)
+	businessService.SetHub(wsHub)
 	businessHandler := business.NewBusinessHandler(businessService)
 
 	productRepo := catalog.NewProductRepository(database.DB)
@@ -169,11 +170,13 @@ func main() {
 
 	postInteractionRepo := interaction.NewPostInteractionRepository(database.DB)
 	postInteractionService := interaction.NewPostInteractionService(postInteractionRepo, businessRepo, notifService)
+	postInteractionService.SetHub(wsHub)
 	postInteractionHandler := interaction.NewPostInteractionHandler(postInteractionService)
 
 	// Promotion service.
 	promotionRepo := merchant_promotion.NewPromotionRepository(database.DB)
 	promotionService := merchant_promotion.NewPromotionService(promotionRepo, notifService)
+	promotionService.SetHub(wsHub)
 	promotionHandler := merchant_promotion.NewPromotionHandler(promotionService)
 	customerPromotionHandler := customer_promotion.NewCustomerPromotionHandler(promotionService, promotionRepo)
 	merchant_promotion.StartPromotionWorker(database.DB, notifService)
@@ -196,6 +199,7 @@ func main() {
 
 	reviewRepo := review.NewReviewRepository(database.DB)
 	reviewService := review.NewReviewService(reviewRepo, businessRepo, notifService)
+	reviewService.SetHub(wsHub)
 	reviewHandler := review.NewReviewHandler(reviewService, productInteractionService)
 
 	exploreRepo := explore.NewExploreRepository(database.DB)
@@ -246,6 +250,7 @@ func main() {
 
 	businessTransferRepo := transfer.NewBusinessTransferRepository(database.DB)
 	businessTransferService := transfer.NewBusinessTransferService(businessTransferRepo, notifService)
+	businessTransferService.SetHub(wsHub)
 	businessTransferHandler := transfer.NewBusinessTransferHandler(businessTransferService)
 
 	webhookHandler := webhook.NewWebhookHandler()

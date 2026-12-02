@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 	"toentoen-backend/internal/config"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/kychelper"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/internal/domain/shared/permissions"
@@ -99,15 +100,43 @@ type BusinessService interface {
 	ToggleStoreStatus(ownerID, businessID string) (bool, error)
 	ConfirmScheduleAction(requesterID, businessID string, input models.ConfirmScheduleInput) error
 	ToggleLiveStatus(requesterID, businessID string, input models.ToggleLiveInput) (*models.LiveStatusResponse, error)
+	SetHub(hub *realtime.Hub)
 }
 
 type businessService struct {
 	repo         BusinessRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewBusinessService(repo BusinessRepository, notifService notification.NotificationService) BusinessService {
-	return &businessService{repo, notifService}
+	return &businessService{repo: repo, notifService: notifService}
+}
+
+func (s *businessService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
+}
+
+func (s *businessService) emitBusinessStatusUpdated(businessID string) {
+	if s.hub == nil || database.DB == nil {
+		return
+	}
+	biz, err := s.repo.FindBusinessByID(businessID)
+	if err != nil || biz == nil {
+		return
+	}
+	isOpenNow := utils.CalculateStoreStatus(biz.IsManuallyClosed, biz.Hours, biz.ConfirmedOpenDate, biz.ConfirmedOvertimeDate)
+	realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+		Type: "business_status_updated",
+		Data: map[string]interface{}{
+			"business_id":             biz.BusinessID,
+			"is_open_now":             isOpenNow,
+			"is_manually_closed":      biz.IsManuallyClosed,
+			"confirmed_open_date":     biz.ConfirmedOpenDate,
+			"confirmed_overtime_date": biz.ConfirmedOvertimeDate,
+			"updated_at":              time.Now(),
+		},
+	})
 }
 
 func toPointerOrNil(s string) *string {
@@ -1102,6 +1131,7 @@ func (s *businessService) UpdateBusiness(requesterID, businessID string, input m
 
 	_ = meilisearch.UpdateBusinessStatus(database.DB, businessID)
 	go meilisearch.SyncBusiness(database.DB, businessID)
+	go s.emitBusinessStatusUpdated(businessID)
 
 	return nil
 }
@@ -1214,6 +1244,8 @@ func (s *businessService) ToggleStoreStatus(requesterID, businessID string) (boo
 		)
 	}
 
+	go s.emitBusinessStatusUpdated(businessID)
+
 	return business.IsManuallyClosed, nil
 }
 
@@ -1277,6 +1309,7 @@ func (s *businessService) ConfirmScheduleAction(requesterID, businessID string, 
 
 	_ = meilisearch.UpdateBusinessStatus(database.DB, businessID)
 	go meilisearch.SyncBusiness(database.DB, businessID)
+	go s.emitBusinessStatusUpdated(businessID)
 
 	return nil
 }

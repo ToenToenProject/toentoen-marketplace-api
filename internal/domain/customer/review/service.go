@@ -8,6 +8,7 @@ import (
 	"time"
 	"toentoen-backend/internal/domain/merchant/business"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/internal/domain/shared/permissions"
 	"toentoen-backend/pkg/database"
@@ -31,16 +32,22 @@ type ReviewService interface {
 	ToggleReviewCommentLike(commentID, accountID string) (bool, error)
 	ReportReview(reviewID, accountID string, input models.CreatePostReportInput) error
 	ReportReviewComment(commentID, accountID string, input models.CreatePostReportInput) error
+	SetHub(hub *realtime.Hub)
 }
 
 type reviewService struct {
 	reviewRepo   ReviewRepository
 	businessRepo business.BusinessRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewReviewService(rr ReviewRepository, br business.BusinessRepository, ns notification.NotificationService) ReviewService {
-	return &reviewService{rr, br, ns}
+	return &reviewService{reviewRepo: rr, businessRepo: br, notifService: ns}
+}
+
+func (s *reviewService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
 }
 
 func countWords(s string) int {
@@ -113,9 +120,22 @@ func (s *reviewService) CreateReview(customerID string, input models.CreateRevie
 
 	s.recalculateBusinessRating(input.BusinessID)
 
-	// Dispatch notification to store owner.
+	// Dispatch notification and real-time WebSocket event to store team.
 	go func() {
 		staffIDs, _ := s.businessRepo.GetBusinessStaffAccountIDs(input.BusinessID)
+		if s.hub != nil && len(staffIDs) > 0 {
+			s.hub.BroadcastToUsers(staffIDs, realtime.WSEvent{
+				Type: "new_review",
+				Data: map[string]interface{}{
+					"business_id": input.BusinessID,
+					"review_id":   review.ReviewID,
+					"customer_id": customerID,
+					"rating":      review.Rating,
+					"comment":     review.Comment,
+					"created_at":  time.Now(),
+				},
+			})
+		}
 		data := map[string]interface{}{
 			"business_id": input.BusinessID,
 			"review_id":   review.ReviewID,
