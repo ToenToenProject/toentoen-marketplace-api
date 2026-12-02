@@ -141,7 +141,7 @@ func main() {
 
 	businessRepo := business.NewBusinessRepository(database.DB)
 	business.StartScheduleReminderWorker(businessRepo, notifService) // Jalankan worker pengingat jadwal & auto-close
-	business.StartStoreStatusSyncWorker(database.DB)                 // Jalankan worker evaluasi buka/tutup toko per menit ke Meilisearch
+	business.StartStoreStatusSyncWorker(database.DB, wsHub)          // Jalankan worker evaluasi buka/tutup toko per menit ke Meilisearch & WS
 	businessService := business.NewBusinessService(businessRepo, notifService)
 	businessService.SetHub(wsHub)
 	businessHandler := business.NewBusinessHandler(businessService)
@@ -161,6 +161,7 @@ func main() {
 	// Business admin service.
 	businessAdminRepo := admin.NewBusinessAdminRepository(database.DB)
 	businessAdminService := admin.NewBusinessAdminService(businessAdminRepo, businessRepo, notifService)
+	businessAdminService.SetHub(wsHub)
 	businessAdminHandler := admin.NewBusinessAdminHandler(businessAdminService)
 	admin.StartGracePeriodWorker(businessAdminRepo, 30*time.Minute)
 
@@ -179,7 +180,7 @@ func main() {
 	promotionService.SetHub(wsHub)
 	promotionHandler := merchant_promotion.NewPromotionHandler(promotionService)
 	customerPromotionHandler := customer_promotion.NewCustomerPromotionHandler(promotionService, promotionRepo)
-	merchant_promotion.StartPromotionWorker(database.DB, notifService)
+	merchant_promotion.StartPromotionWorker(database.DB, notifService, wsHub)
 
 	businessPostRepo := post.NewBusinessPostRepository(database.DB)
 	businessPostService := post.NewBusinessPostService(businessPostRepo, productRepo, promotionRepo, notifService)

@@ -10,6 +10,7 @@ import (
 
 	"gorm.io/gorm"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/meilisearch"
@@ -29,27 +30,27 @@ func SetLastKnownStoreStatus(businessID string, isOpen bool) {
 }
 
 // StartStoreStatusSyncWorker runs a background scheduler every minute (in WIB timezone)
-// to evaluate real-time store operating hours and synchronize status changes to Meilisearch.
-func StartStoreStatusSyncWorker(db *gorm.DB) {
+// to evaluate real-time store operating hours and synchronize status changes to Meilisearch and WebSocket.
+func StartStoreStatusSyncWorker(db *gorm.DB, hubs ...*realtime.Hub) {
 	if db == nil {
 		return
 	}
 
 	go func() {
 		// Evaluasi langsung saat worker pertama kali dijalankan
-		EvaluateAndSyncAllStoreStatuses(db)
+		EvaluateAndSyncAllStoreStatuses(db, hubs...)
 
 		ticker := time.NewTicker(1 * time.Minute)
 		defer ticker.Stop()
 
 		for range ticker.C {
-			EvaluateAndSyncAllStoreStatuses(db)
+			EvaluateAndSyncAllStoreStatuses(db, hubs...)
 		}
 	}()
 }
 
 // EvaluateAndSyncAllStoreStatuses evaluates operational open/closed status for all active businesses locked to WIB.
-func EvaluateAndSyncAllStoreStatuses(db *gorm.DB) {
+func EvaluateAndSyncAllStoreStatuses(db *gorm.DB, hubs ...*realtime.Hub) {
 	if meilisearch.Client == nil || db == nil {
 		return
 	}
@@ -64,8 +65,14 @@ func EvaluateAndSyncAllStoreStatuses(db *gorm.DB) {
 	now := time.Now().In(loc)
 	currentDayInt := int(now.Weekday())
 
+	var wsHub *realtime.Hub
+	if len(hubs) > 0 {
+		wsHub = hubs[0]
+	}
+
 	bizUpdates := make([]meilisearch.BusinessStatusBatchUpdate, 0)
 	var changedBizIDs []string
+	var wsBroadcasts []realtime.WSEvent
 
 	storeStatusCacheMu.Lock()
 	for i := range businesses {
@@ -76,6 +83,20 @@ func EvaluateAndSyncAllStoreStatuses(db *gorm.DB) {
 		if !tracked || lastOpen != isOpen {
 			lastKnownStoreStatus[b.BusinessID] = isOpen
 			changedBizIDs = append(changedBizIDs, b.BusinessID)
+
+			if tracked && wsHub != nil {
+				wsBroadcasts = append(wsBroadcasts, realtime.WSEvent{
+					Type: "business_status_updated",
+					Data: map[string]interface{}{
+						"business_id":             b.BusinessID,
+						"is_open_now":             isOpen,
+						"is_manually_closed":      b.IsManuallyClosed,
+						"confirmed_open_date":     b.ConfirmedOpenDate,
+						"confirmed_overtime_date": b.ConfirmedOvertimeDate,
+						"updated_at":              now,
+					},
+				})
+			}
 
 			closeTime := ""
 			for _, h := range b.Hours {
@@ -104,6 +125,16 @@ func EvaluateAndSyncAllStoreStatuses(db *gorm.DB) {
 
 		for _, bid := range changedBizIDs {
 			_ = meilisearch.UpdateBusinessStatus(db, bid)
+		}
+	}
+
+	if wsHub != nil && len(wsBroadcasts) > 0 {
+		for _, ev := range wsBroadcasts {
+			if dataMap, ok := ev.Data.(map[string]interface{}); ok {
+				if bid, okID := dataMap["business_id"].(string); okID {
+					go realtime.BroadcastToBusinessTeam(db, wsHub, bid, ev)
+				}
+			}
 		}
 	}
 }

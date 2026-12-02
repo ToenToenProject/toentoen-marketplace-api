@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/meilisearch"
@@ -14,9 +15,14 @@ import (
 )
 
 // StartPromotionWorker runs a 1-minute background scheduler to:
-func StartPromotionWorker(db *gorm.DB, notifService notification.NotificationService) {
+func StartPromotionWorker(db *gorm.DB, notifService notification.NotificationService, hubs ...*realtime.Hub) {
 	if db == nil {
 		return
+	}
+
+	var wsHub *realtime.Hub
+	if len(hubs) > 0 {
+		wsHub = hubs[0]
 	}
 
 	repo := NewPromotionRepository(db)
@@ -27,8 +33,8 @@ func StartPromotionWorker(db *gorm.DB, notifService notification.NotificationSer
 
 		for range ticker.C {
 			now := time.Now()
-			processScheduledPromotions(db, repo, notifService, now)
-			processExpiredPromotions(repo, now)
+			processScheduledPromotions(db, repo, notifService, wsHub, now)
+			processExpiredPromotions(db, repo, wsHub, now)
 			processExpiredPromotionalPosts(db, now)
 		}
 	}()
@@ -38,6 +44,7 @@ func processScheduledPromotions(
 	db *gorm.DB,
 	repo PromotionRepository,
 	notifService notification.NotificationService,
+	wsHub *realtime.Hub,
 	now time.Time,
 ) {
 	promos, err := repo.GetScheduledPromotionsToActivate(now)
@@ -145,10 +152,21 @@ func processScheduledPromotions(
 		}
 		go meilisearch.SyncBusiness(database.DB, pCopy.BusinessID)
 		go meilisearch.SyncPromotion(database.DB, pCopy.PromotionID)
+		if wsHub != nil {
+			go realtime.BroadcastToBusinessTeam(db, wsHub, pCopy.BusinessID, realtime.WSEvent{
+				Type: "promotion_updated",
+				Data: map[string]interface{}{
+					"business_id":  pCopy.BusinessID,
+					"promotion_id": pCopy.PromotionID,
+					"status":       "active",
+					"updated_at":   now,
+				},
+			})
+		}
 	}
 }
 
-func processExpiredPromotions(repo PromotionRepository, now time.Time) {
+func processExpiredPromotions(db *gorm.DB, repo PromotionRepository, wsHub *realtime.Hub, now time.Time) {
 	promos, err := repo.GetActivePromotionsToExpire(now)
 	if err != nil || len(promos) == 0 {
 		return
@@ -163,6 +181,17 @@ func processExpiredPromotions(repo PromotionRepository, now time.Time) {
 		log.Printf("⏱️ [PROMOTION-WORKER] Promosi %s telah berakhir secara otomatis", pCopy.PromotionID)
 		go meilisearch.SyncBusiness(database.DB, pCopy.BusinessID)
 		go meilisearch.SyncPromotion(database.DB, pCopy.PromotionID)
+		if wsHub != nil {
+			go realtime.BroadcastToBusinessTeam(db, wsHub, pCopy.BusinessID, realtime.WSEvent{
+				Type: "promotion_updated",
+				Data: map[string]interface{}{
+					"business_id":  pCopy.BusinessID,
+					"promotion_id": pCopy.PromotionID,
+					"status":       "expired",
+					"updated_at":   now,
+				},
+			})
+		}
 	}
 }
 

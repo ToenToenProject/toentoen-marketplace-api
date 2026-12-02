@@ -7,6 +7,7 @@ import (
 	"time"
 	"toentoen-backend/internal/domain/merchant/business"
 	"toentoen-backend/internal/domain/notification"
+	"toentoen-backend/internal/domain/realtime"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/utils"
@@ -32,12 +33,14 @@ type BusinessAdminService interface {
 	GetPermissions(requesterID, businessID, targetAssignmentID string) (*models.PermissionResponse, error)
 	UpdatePermissions(requesterID, businessID, targetAssignmentID string, input models.UpdatePermissionsInput) (*models.PermissionResponse, error)
 	ToggleNotification(requesterID, businessID, targetAssignmentID string, isEnabled bool) (*models.ToggleAdminNotificationResponse, error)
+	SetHub(hub *realtime.Hub)
 }
 
 type businessAdminService struct {
 	adminRepo    BusinessAdminRepository
 	bizRepo      business.BusinessRepository
 	notifService notification.NotificationService
+	hub          *realtime.Hub
 }
 
 func NewBusinessAdminService(adminRepo BusinessAdminRepository, bizRepo business.BusinessRepository, notifService notification.NotificationService) BusinessAdminService {
@@ -46,6 +49,26 @@ func NewBusinessAdminService(adminRepo BusinessAdminRepository, bizRepo business
 		bizRepo:      bizRepo,
 		notifService: notifService,
 	}
+}
+
+func (s *businessAdminService) SetHub(hub *realtime.Hub) {
+	s.hub = hub
+}
+
+func (s *businessAdminService) emitAssignmentUpdated(assignmentID, businessID, adminID, status string, recipients []string) {
+	if s.hub == nil || len(recipients) == 0 {
+		return
+	}
+	s.hub.BroadcastToUsers(recipients, realtime.WSEvent{
+		Type: "admin_assignment_updated",
+		Data: map[string]interface{}{
+			"assignment_id": assignmentID,
+			"business_id":   businessID,
+			"admin_id":      adminID,
+			"status":        status,
+			"updated_at":    time.Now(),
+		},
+	})
 }
 
 func (s *businessAdminService) InviteAdmin(requesterID, businessID string, input models.InviteAdminInput) error {
@@ -213,6 +236,12 @@ func (s *businessAdminService) InviteAdmin(requesterID, businessID string, input
 		)
 	}
 
+	inviteStatus := "pending"
+	if !isOwner {
+		inviteStatus = "pending_owner_approval"
+	}
+	go s.emitAssignmentUpdated(assignmentID, businessID, targetAccount.AccountID, inviteStatus, []string{targetAccount.AccountID, biz.AccountID, requesterID})
+
 	return nil
 }
 
@@ -302,6 +331,8 @@ func (s *businessAdminService) RespondOwnerApproval(ownerID, businessID, assignm
 			nil,
 		)
 	}
+
+	go s.emitAssignmentUpdated(assignmentID, businessID, assignment.AdminID, assignment.Status, []string{assignment.AdminID, assignment.InvitedBy, ownerID})
 
 	return nil
 }
@@ -394,6 +425,9 @@ func (s *businessAdminService) RespondToInvitation(adminID, assignmentID string,
 			nil,
 		)
 	}
+
+	wsRecipients := append([]string{adminID}, recipients...)
+	go s.emitAssignmentUpdated(assignmentID, assignment.BusinessID, adminID, assignment.Status, wsRecipients)
 
 	return nil
 }
@@ -574,6 +608,8 @@ func (s *businessAdminService) TerminateAdmin(requesterID, businessID, assignmen
 		nil,
 	)
 
+	go s.emitAssignmentUpdated(assignmentID, businessID, assignment.AdminID, "scheduled_for_deletion", []string{assignment.AdminID, biz.AccountID, requesterID})
+
 	return nil
 }
 
@@ -643,6 +679,8 @@ func (s *businessAdminService) ResignFromBusiness(adminID, assignmentID string) 
 		nil,
 	)
 
+	go s.emitAssignmentUpdated(assignmentID, assignment.BusinessID, adminID, "scheduled_for_deletion", append([]string{adminID}, recipients...))
+
 	return nil
 }
 
@@ -704,6 +742,8 @@ func (s *businessAdminService) CancelTermination(requesterID, assignmentID strin
 		},
 		nil,
 	)
+
+	go s.emitAssignmentUpdated(assignmentID, assignment.BusinessID, assignment.AdminID, "active", allRecipients)
 
 	return nil
 }
@@ -1180,6 +1220,19 @@ func (s *businessAdminService) UpdatePermissions(requesterID, businessID, target
 	responsePerms := make(models.AdminPermissions, len(models.AllPermissions))
 	for _, k := range models.AllPermissions {
 		responsePerms[k] = updated[k]
+	}
+
+	if s.hub != nil {
+		go realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+			Type: "admin_permissions_updated",
+			Data: map[string]interface{}{
+				"assignment_id": target.AssignmentID,
+				"business_id":   businessID,
+				"admin_id":      target.AdminID,
+				"permissions":   responsePerms,
+				"updated_at":    time.Now(),
+			},
+		})
 	}
 
 	return &models.PermissionResponse{

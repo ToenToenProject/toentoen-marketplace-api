@@ -1429,6 +1429,17 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 			}()
 		}
 
+		go realtime.BroadcastToBusinessTeam(database.DB, s.hub, business.BusinessID, realtime.WSEvent{
+			Type: "live_status_updated",
+			Data: map[string]interface{}{
+				"business_id":     business.BusinessID,
+				"is_live":         true,
+				"live_platform":   platform,
+				"live_started_at": now,
+				"updated_at":      now,
+			},
+		})
+
 		return &models.LiveStatusResponse{
 			BusinessID:    business.BusinessID,
 			IsLive:        true,
@@ -1473,6 +1484,15 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 			s.notifService.SendNotification(customerIDs, reqID, "merchant_live_ended", bizID, title, body, data, nil)
 		}()
 	}
+
+	go realtime.BroadcastToBusinessTeam(database.DB, s.hub, business.BusinessID, realtime.WSEvent{
+		Type: "live_status_updated",
+		Data: map[string]interface{}{
+			"business_id": business.BusinessID,
+			"is_live":     false,
+			"updated_at":  now,
+		},
+	})
 
 	return &models.LiveStatusResponse{
 		BusinessID: business.BusinessID,
