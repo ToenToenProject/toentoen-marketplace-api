@@ -729,6 +729,10 @@ func (s *signalService) ReplyToSignal(accountID, role, signalID string, input mo
 		return nil, errors.New("forbidden: Anda tidak memiliki izin untuk merespon demand signal")
 	}
 
+	if biz, errB := s.businessRepo.FindBusinessByID(input.BusinessID); errB == nil && biz != nil && biz.VerificationStatus != models.BusinessVerificationApproved {
+		return nil, utils.NewBusinessNotApprovedError("Toko Anda belum disetujui admin sehingga belum dapat membalas signal pelanggan")
+	}
+
 	signal, err := s.signalRepo.GetSignalByID(signalID)
 	if err != nil {
 		return nil, errors.New("signal tidak ditemukan")

@@ -105,7 +105,7 @@ func (h *MerchantHandler) ReplyToSignal(c *fiber.Ctx) error {
 
 	conv, errSvc := h.service.ReplyToSignal(accID, role, signalID, input)
 	if errSvc != nil {
-		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, errSvc.Error(), nil)
+		return utils.HandleServiceError(c, errSvc, "Gagal membalas signal pelanggan")
 	}
 
 	return utils.SendResponse(c, fiber.StatusCreated, constants.Success, "Berhasil memulai percakapan dengan customer", fiber.Map{

@@ -34,7 +34,10 @@ func NotifyPromotionCreated(
 		}()
 
 		var biz models.Business
-		if err := db.Select("business_name").Where("business_id = ?", businessID).First(&biz).Error; err != nil {
+		if err := db.Select("business_name, verification_status, is_active, status").Where("business_id = ?", businessID).First(&biz).Error; err != nil {
+			return
+		}
+		if !biz.IsActive || biz.Status == "deleted" || biz.VerificationStatus != models.BusinessVerificationApproved {
 			return
 		}
 		businessName := "Toko"

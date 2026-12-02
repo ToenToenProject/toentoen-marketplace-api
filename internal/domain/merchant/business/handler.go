@@ -174,10 +174,7 @@ func (h *BusinessHandler) ToggleStoreStatus(c *fiber.Ctx) error {
 
 	isClosed, errSvc := h.service.ToggleStoreStatus(requesterID, businessID)
 	if errSvc != nil {
-		if strings.Contains(errSvc.Error(), "tidak ditemukan") {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, errSvc.Error(), nil)
-		}
-		return utils.SendResponse(c, fiber.StatusForbidden, constants.ForbiddenAccess, errSvc.Error(), nil)
+		return utils.HandleServiceError(c, errSvc, "Gagal mengubah status toko")
 	}
 
 	msg := "Toko sekarang berstatus Buka"
@@ -216,13 +213,7 @@ func (h *BusinessHandler) ConfirmSchedule(c *fiber.Ctx) error {
 	}
 
 	if errSvc := h.service.ConfirmScheduleAction(requesterID, businessID, input); errSvc != nil {
-		if strings.Contains(errSvc.Error(), "tidak ditemukan") {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, errSvc.Error(), nil)
-		}
-		if strings.Contains(errSvc.Error(), "forbidden") || strings.Contains(errSvc.Error(), "tidak memiliki akses") || strings.Contains(errSvc.Error(), "izin") {
-			return utils.SendResponse(c, fiber.StatusForbidden, constants.ForbiddenAccess, errSvc.Error(), nil)
-		}
-		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, errSvc.Error(), nil)
+		return utils.HandleServiceError(c, errSvc, "Gagal mengonfirmasi jadwal toko")
 	}
 
 	message := "Konfirmasi jadwal berhasil disimpan"
@@ -264,13 +255,7 @@ func (h *BusinessHandler) ToggleLiveStatus(c *fiber.Ctx) error {
 
 	res, errSvc := h.service.ToggleLiveStatus(requesterID, businessID, input)
 	if errSvc != nil {
-		if strings.Contains(errSvc.Error(), "tidak ditemukan") {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, errSvc.Error(), nil)
-		}
-		if strings.Contains(errSvc.Error(), "forbidden") || strings.Contains(errSvc.Error(), "tidak memiliki akses") {
-			return utils.SendResponse(c, fiber.StatusForbidden, constants.ForbiddenAccess, errSvc.Error(), nil)
-		}
-		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, errSvc.Error(), nil)
+		return utils.HandleServiceError(c, errSvc, "Gagal mengubah status live toko")
 	}
 
 	msg := "Siaran live streaming berhasil diaktifkan"
@@ -279,4 +264,44 @@ func (h *BusinessHandler) ToggleLiveStatus(c *fiber.Ctx) error {
 	}
 
 	return utils.SendResponse(c, fiber.StatusOK, constants.Success, msg, res)
+}
+
+func (h *BusinessHandler) ApproveBusiness(c *fiber.Ctx) error {
+	businessID := strings.TrimSpace(c.Params("business_id"))
+	if businessID == "" {
+		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, "business_id wajib diisi", nil)
+	}
+
+	biz, errSvc := h.service.ApproveBusiness(businessID)
+	if errSvc != nil {
+		return utils.HandleServiceError(c, errSvc, "Gagal menyetujui verifikasi bisnis")
+	}
+
+	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Verifikasi bisnis berhasil disetujui", biz)
+}
+
+type rejectBusinessPayload struct {
+	RejectionReason string `json:"rejection_reason" validate:"required"`
+}
+
+func (h *BusinessHandler) RejectBusiness(c *fiber.Ctx) error {
+	businessID := strings.TrimSpace(c.Params("business_id"))
+	if businessID == "" {
+		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, "business_id wajib diisi", nil)
+	}
+
+	var input rejectBusinessPayload
+	if err := c.BodyParser(&input); err != nil {
+		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, "Format data tidak valid", nil)
+	}
+	if errs := utils.ValidateStruct(&input); errs != nil {
+		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, utils.FormatValidationErrors(errs), errs)
+	}
+
+	biz, errSvc := h.service.RejectBusiness(businessID, input.RejectionReason)
+	if errSvc != nil {
+		return utils.HandleServiceError(c, errSvc, "Gagal menolak verifikasi bisnis")
+	}
+
+	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Verifikasi bisnis ditolak", biz)
 }

@@ -509,6 +509,11 @@ func main() {
 	reportsGroup.Delete("/:report_id", reportHandler.DeleteReport)
 	reportsGroup.Patch("/:report_id/status", adminReportRoles, reportHandler.UpdateReportStatus)
 
+	// Admin Business Verification / Approval routes
+	adminBusinessGroup := api.Group("/admin/businesses", middlewares.RequireAuth, adminReportRoles)
+	adminBusinessGroup.Post("/:business_id/approve", businessHandler.ApproveBusiness)
+	adminBusinessGroup.Post("/:business_id/reject", businessHandler.RejectBusiness)
+
 	commentsGroup := api.Group("/comments", middlewares.RequireAuth, middlewares.RequireEmailVerified)
 	commentsGroup.Post("/:comment_id/like", productInteractionHandler.ToggleUnifiedCommentLike)
 	commentsGroup.Delete("/:comment_id", productInteractionHandler.DeleteUnifiedComment)

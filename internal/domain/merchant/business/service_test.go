@@ -393,8 +393,9 @@ func TestGetBusinessDetail_CertificatesDecryption(t *testing.T) {
 
 func TestConfirmScheduleAction(t *testing.T) {
 	existingBiz := &models.Business{
-		BusinessID: "BIZ_123",
-		AccountID:  "OWNER_1",
+		BusinessID:         "BIZ_123",
+		AccountID:          "OWNER_1",
+		VerificationStatus: models.BusinessVerificationApproved,
 	}
 
 	t.Run("confirm_open calls ConfirmOpenToday when KYC verified", func(t *testing.T) {
@@ -554,14 +555,36 @@ func TestBusinessDetails_Max300Chars(t *testing.T) {
 }
 
 func TestToggleStoreStatus_KYCGate(t *testing.T) {
+	t.Run("blocks opening store when business verification_status is pending", func(t *testing.T) {
+		repo := &mockBusinessRepo{
+			emailVerified: true,
+			kycStatus:     "verified",
+			findBiz: &models.Business{
+				BusinessID:         "BIZ_1",
+				AccountID:          "OWNER_1",
+				VerificationStatus: models.BusinessVerificationPending,
+				IsManuallyClosed:   true,
+			},
+		}
+		service := NewBusinessService(repo, nil)
+		_, err := service.ToggleStoreStatus("OWNER_1", "BIZ_1")
+		if err == nil {
+			t.Fatal("expected BUSINESS_NOT_APPROVED error, got nil")
+		}
+		if !strings.Contains(err.Error(), "belum disetujui") {
+			t.Errorf("expected business not approved message, got: %v", err)
+		}
+	})
+
 	t.Run("blocks opening store when owner KYC is pending", func(t *testing.T) {
 		repo := &mockBusinessRepo{
 			emailVerified: true,
 			kycStatus:     "pending",
 			findBiz: &models.Business{
-				BusinessID:       "BIZ_1",
-				AccountID:        "OWNER_1",
-				IsManuallyClosed: true, // currently closed -> trying to OPEN
+				BusinessID:         "BIZ_1",
+				AccountID:          "OWNER_1",
+				VerificationStatus: models.BusinessVerificationApproved,
+				IsManuallyClosed:   true, // currently closed -> trying to OPEN
 			},
 		}
 		service := NewBusinessService(repo, nil)
@@ -599,9 +622,10 @@ func TestToggleStoreStatus_KYCGate(t *testing.T) {
 			emailVerified: true,
 			kycStatus:     "verified",
 			findBiz: &models.Business{
-				BusinessID:       "BIZ_1",
-				AccountID:        "OWNER_1",
-				IsManuallyClosed: true,
+				BusinessID:         "BIZ_1",
+				AccountID:          "OWNER_1",
+				VerificationStatus: models.BusinessVerificationApproved,
+				IsManuallyClosed:   true,
 			},
 		}
 		service := NewBusinessService(repo, nil)

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 	"toentoen-backend/internal/domain/shared/models"
+	"toentoen-backend/internal/domain/shared/scopes"
 	"toentoen-backend/pkg/utils"
 )
 
@@ -61,6 +62,9 @@ func (s *productDetailService) GetProductDetail(productID string) (*ProductDetai
 	prod, bus, err := s.repo.GetProductWithBusiness(productID)
 	if err != nil {
 		return nil, errors.New("produk tidak ditemukan")
+	}
+	if !scopes.IsBusinessApproved(bus) {
+		return nil, utils.NewNotFoundError("Toko tidak tersedia")
 	}
 
 	// Calculate prices & promotions

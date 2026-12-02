@@ -100,6 +100,8 @@ type BusinessService interface {
 	ToggleStoreStatus(ownerID, businessID string) (bool, error)
 	ConfirmScheduleAction(requesterID, businessID string, input models.ConfirmScheduleInput) error
 	ToggleLiveStatus(requesterID, businessID string, input models.ToggleLiveInput) (*models.LiveStatusResponse, error)
+	ApproveBusiness(businessID string) (*models.Business, error)
+	RejectBusiness(businessID, rejectionReason string) (*models.Business, error)
 	SetHub(hub *realtime.Hub)
 }
 
@@ -408,8 +410,9 @@ func (s *businessService) CreateBusiness(ownerID string, input models.CreateBusi
 		LogoURL:          toPointerOrNil(input.LogoURL),
 		BusinessName:     &input.BusinessName,
 		Email:            &input.Email, // Ditambahkan karena sekarang wajib (NOT NULL)
-		Status:           "draft",
-		SubscriptionTier: "free",
+		Status:             "draft",
+		VerificationStatus: models.BusinessVerificationPending,
+		SubscriptionTier:   "free",
 		BusinessDetails:  toPointerOrNil(input.BusinessDetails),
 		CustomCategory:   customCategory,
 		NIB:              toPointerOrNil(input.NIB),
@@ -537,6 +540,8 @@ func (s *businessService) GetMyBusinesses(accountID, userRole, search string, ca
 			TotalLikes:          b.LikeCount,
 			IsOpenNow:           isOpenNow,
 			IsManuallyClosed:    b.IsManuallyClosed,
+			VerificationStatus:  b.VerificationStatus,
+			RejectionReason:     b.RejectionReason,
 		}
 		
 		responseList = append(responseList, item)
@@ -1188,9 +1193,12 @@ func (s *businessService) ToggleStoreStatus(requesterID, businessID string) (boo
 	// Toggle state.
 	newStatus := !business.IsManuallyClosed
 
-	// KYC Gate: opening store (!newStatus) strictly requires approved owner KYC.
-	// Closing store (newStatus == true) is permitted without KYC.
+	// Verification & KYC Gate: opening store (!newStatus) strictly requires approved business & verified owner KYC.
+	// Closing store (newStatus == true) is permitted without approval/KYC.
 	if !newStatus {
+		if business.VerificationStatus != models.BusinessVerificationApproved {
+			return false, utils.NewBusinessNotApprovedError("Toko belum dapat dibuka karena status verifikasi bisnis belum disetujui admin")
+		}
 		_, ownerKYCStatus, _ := s.repo.GetOwnerKYCStatus(business.AccountID)
 		if ownerKYCStatus != "verified" {
 			if ownerKYCStatus == "pending" {
@@ -1275,6 +1283,9 @@ func (s *businessService) ConfirmScheduleAction(requesterID, businessID string, 
 	var actionErr error
 	switch input.Action {
 	case "confirm_open", "confirm_overtime":
+		if business.VerificationStatus != models.BusinessVerificationApproved {
+			return utils.NewBusinessNotApprovedError("Toko belum dapat dibuka atau lembur karena status verifikasi bisnis belum disetujui admin")
+		}
 		// KYC Gate: open and overtime confirmations strictly require approved owner KYC.
 		_, ownerKYCStatus, _ := s.repo.GetOwnerKYCStatus(business.AccountID)
 		if ownerKYCStatus != "verified" {
@@ -1360,6 +1371,9 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 	now := time.Now()
 
 	if input.IsLive {
+		if business.VerificationStatus != models.BusinessVerificationApproved {
+			return nil, utils.NewBusinessNotApprovedError("Fitur live streaming belum dapat diaktifkan karena bisnis Anda belum disetujui admin")
+		}
 		if input.Platform == nil || strings.TrimSpace(*input.Platform) == "" {
 			return nil, errors.New("platform live streaming wajib dipilih ('tiktok' atau 'instagram')")
 		}
@@ -1500,4 +1514,140 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 		BusinessID: business.BusinessID,
 		IsLive:     false,
 	}, nil
+}
+
+func (s *businessService) ApproveBusiness(businessID string) (*models.Business, error) {
+	biz, err := s.repo.FindBusinessByID(businessID)
+	if err != nil || biz == nil {
+		return nil, utils.NewNotFoundError("Bisnis tidak ditemukan")
+	}
+
+	if err := database.DB.Model(&models.Business{}).Where("business_id = ?", businessID).Updates(map[string]interface{}{
+		"verification_status": models.BusinessVerificationApproved,
+		"rejection_reason":    nil,
+	}).Error; err != nil {
+		return nil, errors.New("gagal menyetujui verifikasi bisnis")
+	}
+
+	if config.RDB != nil {
+		config.RDB.Del(config.Ctx, fmt.Sprintf("business_detail:%s", businessID))
+	}
+
+	go func() {
+		_ = meilisearch.SyncBusiness(database.DB, businessID)
+		var prodIDs []string
+		if errP := database.DB.Model(&models.Product{}).Where("business_id = ? AND is_active = true AND deleted_at IS NULL", businessID).Pluck("product_id", &prodIDs).Error; errP == nil {
+			for _, pid := range prodIDs {
+				_ = meilisearch.SyncProduct(database.DB, pid)
+			}
+		}
+		var promoIDs []string
+		if errPr := database.DB.Model(&models.Promotion{}).Where("business_id = ? AND status = 'active'", businessID).Pluck("promotion_id", &promoIDs).Error; errPr == nil {
+			for _, prID := range promoIDs {
+				_ = meilisearch.SyncPromotion(database.DB, prID)
+			}
+		}
+	}()
+
+	bizName := "Toko Anda"
+	if biz.BusinessName != nil && strings.TrimSpace(*biz.BusinessName) != "" {
+		bizName = strings.TrimSpace(*biz.BusinessName)
+	}
+
+	if s.hub != nil {
+		go realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+			Type: "business_verification_updated",
+			Data: map[string]interface{}{
+				"business_id":         businessID,
+				"verification_status": models.BusinessVerificationApproved,
+				"rejection_reason":    nil,
+				"updated_at":          time.Now(),
+			},
+		})
+	}
+
+	if s.notifService != nil {
+		go s.notifService.SendNotification(
+			[]string{biz.AccountID},
+			"system",
+			"business_approved",
+			businessID,
+			"Bisnis Anda Telah Disetujui!",
+			fmt.Sprintf("Selamat! Bisnis '%s' telah disetujui admin. Toggle Buka/Tutup toko kini aktif dan bisnis Anda tampil ke pelanggan.", bizName),
+			map[string]interface{}{
+				"business_id":         businessID,
+				"verification_status": models.BusinessVerificationApproved,
+			},
+			nil,
+		)
+	}
+
+	return s.GetBusinessDetail(businessID)
+}
+
+func (s *businessService) RejectBusiness(businessID, rejectionReason string) (*models.Business, error) {
+	cleanReason := strings.TrimSpace(rejectionReason)
+	if cleanReason == "" {
+		return nil, utils.NewBadRequestError("Alasan penolakan (rejection_reason) wajib diisi")
+	}
+
+	biz, err := s.repo.FindBusinessByID(businessID)
+	if err != nil || biz == nil {
+		return nil, utils.NewNotFoundError("Bisnis tidak ditemukan")
+	}
+
+	if err := database.DB.Model(&models.Business{}).Where("business_id = ?", businessID).Updates(map[string]interface{}{
+		"verification_status": models.BusinessVerificationRejected,
+		"rejection_reason":    cleanReason,
+		"is_manually_closed":  true,
+	}).Error; err != nil {
+		return nil, errors.New("gagal menolak verifikasi bisnis")
+	}
+
+	if config.RDB != nil {
+		config.RDB.Del(config.Ctx, fmt.Sprintf("business_detail:%s", businessID))
+	}
+
+	go func() {
+		_ = meilisearch.DeleteBusinessDoc(businessID)
+		_ = meilisearch.DeleteBusinessProductsDoc(database.DB, businessID)
+	}()
+
+	bizName := "Toko Anda"
+	if biz.BusinessName != nil && strings.TrimSpace(*biz.BusinessName) != "" {
+		bizName = strings.TrimSpace(*biz.BusinessName)
+	}
+
+	if s.hub != nil {
+		go realtime.BroadcastToBusinessTeam(database.DB, s.hub, businessID, realtime.WSEvent{
+			Type: "business_verification_updated",
+			Data: map[string]interface{}{
+				"business_id":         businessID,
+				"verification_status": models.BusinessVerificationRejected,
+				"rejection_reason":    cleanReason,
+				"is_manually_closed":  true,
+				"updated_at":          time.Now(),
+			},
+		})
+		go s.emitBusinessStatusUpdated(businessID)
+	}
+
+	if s.notifService != nil {
+		go s.notifService.SendNotification(
+			[]string{biz.AccountID},
+			"system",
+			"business_rejected",
+			businessID,
+			"Verifikasi Bisnis Ditolak",
+			fmt.Sprintf("Pengajuan verifikasi bisnis '%s' ditolak: %s", bizName, cleanReason),
+			map[string]interface{}{
+				"business_id":         businessID,
+				"verification_status": models.BusinessVerificationRejected,
+				"rejection_reason":    cleanReason,
+			},
+			nil,
+		)
+	}
+
+	return s.GetBusinessDetail(businessID)
 }

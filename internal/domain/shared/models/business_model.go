@@ -65,6 +65,13 @@ type EventSchedule struct {
 	CloseTime string `json:"close_time"`
 }
 
+const (
+	BusinessVerificationNotSubmitted = "not_submitted"
+	BusinessVerificationPending      = "pending"
+	BusinessVerificationApproved     = "approved"
+	BusinessVerificationRejected     = "rejected"
+)
+
 type Business struct {
 	BusinessID string `gorm:"primaryKey;column:business_id" json:"business_id"`
 	AccountID  string `gorm:"column:account_id" json:"account_id"`
@@ -75,8 +82,10 @@ type Business struct {
 	Handle            *string  `gorm:"unique;column:handle" json:"handle"`
 	Email             *string  `gorm:"not null;column:email" json:"email"`
 
-	Status           string `gorm:"default:'draft';column:status" json:"status"`
-	SubscriptionTier string `gorm:"default:'free';column:subscription_tier" json:"subscription_tier"`
+	Status             string  `gorm:"default:'draft';column:status" json:"status"`
+	VerificationStatus string  `gorm:"type:varchar(30);default:'pending';column:verification_status" json:"verification_status"`
+	RejectionReason    *string `gorm:"type:text;column:rejection_reason" json:"rejection_reason"`
+	SubscriptionTier   string  `gorm:"default:'free';column:subscription_tier" json:"subscription_tier"`
 
 	BusinessImages            []string              `gorm:"type:jsonb;serializer:json;column:business_images" json:"business_images"`
 	Certificates              []BusinessCertificate `gorm:"type:jsonb;serializer:json;column:certificates;default:'[]'" json:"certificates"`
@@ -276,6 +285,8 @@ type BusinessListItem struct {
 	TotalLikes          int     `json:"total_likes"`
 	IsOpenNow           bool    `json:"is_open_now"`
 	IsManuallyClosed    bool    `json:"is_manually_closed"`
+	VerificationStatus  string  `json:"verification_status"`
+	RejectionReason     *string `json:"rejection_reason"`
 }
 
 // GetBusinessListResponse represents the paginated business list response.

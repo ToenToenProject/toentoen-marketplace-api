@@ -172,15 +172,18 @@ func (r *myActivityRepository) GetMyBusinessReviews(accountID string, limit, off
 
 func (r *myActivityRepository) GetMyBookmarks(accountID string, limit, offset int) ([]models.BusinessBookmark, error) {
 	var bookmarks []models.BusinessBookmark
-	// In the future, we might want to preload the Business, but GORM might not know the relation unless defined.
-	// Since BusinessBookmark has AccountID and BusinessID, we can fetch the businesses in service or preload if set up.
-	err := r.db.Where("account_id = ?", accountID).Order("created_at desc").Limit(limit).Offset(offset).Find(&bookmarks).Error
+	err := r.db.Joins("JOIN businesses b ON b.business_id = business_bookmarks.business_id").
+		Where("business_bookmarks.account_id = ? AND b.is_active = true AND b.status != 'deleted' AND b.verification_status = ?", accountID, models.BusinessVerificationApproved).
+		Order("business_bookmarks.created_at desc").Limit(limit).Offset(offset).Find(&bookmarks).Error
 	return bookmarks, err
 }
 
 func (r *myActivityRepository) GetMyWishlists(accountID string, limit, offset int) ([]models.ProductWishlist, error) {
 	var wishlists []models.ProductWishlist
-	err := r.db.Where("account_id = ?", accountID).Order("created_at desc").Limit(limit).Offset(offset).Find(&wishlists).Error
+	err := r.db.Joins("JOIN products p ON p.product_id = product_wishlists.product_id").
+		Joins("JOIN businesses b ON b.business_id = p.business_id").
+		Where("product_wishlists.account_id = ? AND p.deleted_at IS NULL AND b.is_active = true AND b.status != 'deleted' AND b.verification_status = ?", accountID, models.BusinessVerificationApproved).
+		Order("product_wishlists.created_at desc").Limit(limit).Offset(offset).Find(&wishlists).Error
 	return wishlists, err
 }
 

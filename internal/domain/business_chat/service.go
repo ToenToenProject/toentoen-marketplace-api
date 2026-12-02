@@ -42,8 +42,8 @@ func (s *businessChatService) InitiateChat(customerID string, businessID string,
 	}
 
 	business, err := s.repo.GetBusinessByID(businessID)
-	if err != nil || business == nil {
-		return nil, nil, false, errors.New("Bisnis/Toko tidak ditemukan")
+	if err != nil || business == nil || !business.IsActive || business.Status == "deleted" || business.VerificationStatus != models.BusinessVerificationApproved {
+		return nil, nil, false, utils.NewNotFoundError("Toko tidak tersedia")
 	}
 
 	// Prevent customers from chatting with their own or managed stores.
@@ -346,6 +346,9 @@ func (s *businessChatService) SendMessage(conversationID string, requesterID str
 	senderType := "customer"
 	senderName := "Pelanggan"
 	if isMerchant {
+		if conv.Business != nil && conv.Business.VerificationStatus != models.BusinessVerificationApproved {
+			return nil, utils.NewBusinessNotApprovedError("Toko Anda belum disetujui admin sehingga belum dapat mengirim pesan ke pelanggan")
+		}
 		senderType = "merchant"
 		if conv.Business != nil && conv.Business.BusinessName != nil && *conv.Business.BusinessName != "" {
 			senderName = *conv.Business.BusinessName
@@ -353,6 +356,9 @@ func (s *businessChatService) SendMessage(conversationID string, requesterID str
 			senderName = "Penjual"
 		}
 	} else {
+		if conv.Business != nil && (!conv.Business.IsActive || conv.Business.Status == "deleted" || conv.Business.VerificationStatus != models.BusinessVerificationApproved) {
+			return nil, utils.NewNotFoundError("Toko tidak tersedia")
+		}
 		customer, _ := s.repo.GetAccountByID(requesterID)
 		if customer != nil {
 			if customer.FirstName != "" {

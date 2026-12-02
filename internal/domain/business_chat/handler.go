@@ -147,7 +147,7 @@ func (h *BusinessChatHandler) SendMessage(c *fiber.Ctx) error {
 
 	message, errSvc := h.service.SendMessage(conversationID, accountID, input)
 	if errSvc != nil {
-		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, errSvc.Error(), nil)
+		return utils.HandleServiceError(c, errSvc, "Gagal mengirim pesan")
 	}
 
 	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Pesan berhasil dikirim", message)

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"toentoen-backend/internal/domain/shared/models"
+	"toentoen-backend/internal/domain/shared/scopes"
 	myMeili "toentoen-backend/pkg/meilisearch"
 	"toentoen-backend/pkg/utils"
 
@@ -648,7 +649,8 @@ func (r *exploreRepository) searchBusinessesFromPostgres(req SearchRequest) ([]M
 		Preload("Categories").
 		Preload("Tags").
 		Where("businesses.is_active = ? AND businesses.status != ?", true, "deleted").
-		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')")
+		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope)
 
 	if strings.TrimSpace(req.Keyword) != "" {
 		expandedTerms := myMeili.ExpandKeywordWithSynonyms(req.Keyword)
@@ -810,7 +812,8 @@ func (r *exploreRepository) searchProductsFromPostgres(req SearchRequest) (resul
 		Select("products.*").
 		Joins("JOIN businesses ON businesses.business_id = products.business_id").
 		Where("products.is_active = ? AND businesses.is_active = ? AND businesses.status != ?", true, true, "deleted").
-		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')")
+		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope)
 
 	if strings.TrimSpace(req.Keyword) != "" {
 		expandedTerms := myMeili.ExpandKeywordWithSynonyms(req.Keyword)
@@ -877,7 +880,8 @@ func (r *exploreRepository) searchProductsFromPostgres(req SearchRequest) (resul
 			Preload("BundleItems.Product").
 			Joins("JOIN businesses ON businesses.business_id = promotions.business_id").
 			Where("promotions.promotion_type = 'bundling' AND promotions.status = 'active' AND promotions.start_at <= ? AND promotions.end_at >= ? AND businesses.is_active = ? AND businesses.status != ?", now, now, true, "deleted").
-			Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')")
+			Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope)
 
 		if strings.TrimSpace(req.Keyword) != "" {
 			expandedTerms := myMeili.ExpandKeywordWithSynonyms(req.Keyword)
@@ -1015,6 +1019,7 @@ func (r *exploreRepository) GetTimelinePosts(limit, offset int) ([]models.Busine
 		Joins("JOIN businesses ON businesses.business_id = business_posts.business_id").
 		Where("businesses.is_active = ? AND businesses.status != ?", true, "deleted").
 		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope).
 		Order("business_posts.created_at desc").
 		Limit(limit).
 		Offset(offset).
@@ -1034,7 +1039,8 @@ func (r *exploreRepository) GetCandidatePosts(categoryID int64, limit int) ([]mo
 		Preload("Business.Hours").
 		Joins("JOIN businesses ON businesses.business_id = business_posts.business_id").
 		Where("businesses.is_active = ? AND businesses.status != ?", true, "deleted").
-		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')")
+		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope)
 
 	if categoryID > 0 {
 		query = query.Joins("JOIN business_has_categories ON business_has_categories.business_id = businesses.business_id").

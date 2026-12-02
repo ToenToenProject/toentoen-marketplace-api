@@ -953,6 +953,10 @@ func (s *promotionService) PushPromotionNotification(
 		return nil, err
 	}
 
+	if biz, errB := s.repo.GetBusinessByID(businessID); errB == nil && biz != nil && biz.VerificationStatus != models.BusinessVerificationApproved {
+		return nil, utils.NewBusinessNotApprovedError("Push notifikasi promosi ditahan karena bisnis Anda belum disetujui admin")
+	}
+
 	promo, err := s.repo.GetPromotionByID(businessID, promotionID)
 	if err != nil || promo == nil {
 		return nil, errors.New("promosi tidak ditemukan")
@@ -1024,12 +1028,18 @@ func (s *promotionService) GetCustomerPromotionDetail(promotionID string) (*mode
 		if err != nil || post == nil {
 			return nil, errors.New("postingan promosi tidak ditemukan")
 		}
+		if biz, errB := s.repo.GetBusinessByID(post.BusinessID); errB != nil || biz == nil || !biz.IsActive || biz.Status == "deleted" || biz.VerificationStatus != models.BusinessVerificationApproved {
+			return nil, utils.NewNotFoundError("Toko tidak tersedia")
+		}
 		return s.buildPostPromotionDetailResponse(post), nil
 	}
 
 	promo, err := s.repo.GetPromotionByID("", promotionID)
 	if err != nil {
 		return nil, errors.New("promosi tidak ditemukan")
+	}
+	if biz, errB := s.repo.GetBusinessByID(promo.BusinessID); errB != nil || biz == nil || !biz.IsActive || biz.Status == "deleted" || biz.VerificationStatus != models.BusinessVerificationApproved {
+		return nil, utils.NewNotFoundError("Toko tidak tersedia")
 	}
 
 	return s.buildPromotionDetailResponse(promo), nil

@@ -46,6 +46,10 @@ func NewForbiddenError(message string) *AppError {
 	return &AppError{HTTPStatus: fiber.StatusForbidden, ResponseCode: constants.ForbiddenAccess, Message: message}
 }
 
+func NewBusinessNotApprovedError(message string) *AppError {
+	return &AppError{HTTPStatus: fiber.StatusForbidden, ResponseCode: constants.BusinessNotApproved, Message: message}
+}
+
 func NewUnauthorizedError(message string) *AppError {
 	return &AppError{HTTPStatus: fiber.StatusUnauthorized, ResponseCode: constants.FailedAuth, Message: message}
 }

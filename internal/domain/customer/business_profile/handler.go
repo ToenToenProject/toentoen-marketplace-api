@@ -51,7 +51,7 @@ func (h *Handler) GetProfile(c *fiber.Ctx) error {
 	profile, err := h.service.GetBusinessProfile(businessID, accountID, sourceType, searchedTag, productID)
 	if err != nil {
 		if err.Error() == "business not found" || err.Error() == "bisnis tidak ditemukan" {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak ditemukan", nil)
+			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak tersedia", nil)
 		}
 		return utils.SendResponse(c, fiber.StatusInternalServerError, constants.InternalServerErr, err.Error(), nil)
 	}
@@ -90,7 +90,7 @@ func (h *Handler) ToggleLike(c *fiber.Ctx) error {
 	isLiked, totalLikes, err := h.service.ToggleLike(accountID, businessID)
 	if err != nil {
 		if err.Error() == "business not found" || err.Error() == "bisnis tidak ditemukan" {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak ditemukan", nil)
+			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak tersedia", nil)
 		}
 		return utils.SendResponse(c, fiber.StatusInternalServerError, constants.InternalServerErr, err.Error(), nil)
 	}
@@ -124,7 +124,7 @@ func (h *Handler) ToggleBookmark(c *fiber.Ctx) error {
 	isBookmarked, err := h.service.ToggleBookmark(accountID, businessID)
 	if err != nil {
 		if err.Error() == "business not found" || err.Error() == "bisnis tidak ditemukan" {
-			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak ditemukan", nil)
+			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak tersedia", nil)
 		}
 		return utils.SendResponse(c, fiber.StatusInternalServerError, constants.InternalServerErr, err.Error(), nil)
 	}

@@ -6,6 +6,7 @@ import (
 
 	"gorm.io/gorm"
 	"toentoen-backend/internal/domain/shared/models"
+	"toentoen-backend/internal/domain/shared/scopes"
 	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/meilisearch"
 )
@@ -65,6 +66,7 @@ func (r *repository) GetBusinessDetail(businessID string) (models.Business, erro
 		Preload("Hours").
 		Where("business_id = ? AND is_active = ? AND status != ?", businessID, true, "deleted").
 		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope).
 		First(&business).Error
 	
 	if err != nil {
@@ -203,6 +205,7 @@ func (r *repository) GetBookmarkedBusinesses(accountID string) ([]models.Busines
 		Joins("JOIN business_bookmarks ON business_bookmarks.business_id = businesses.business_id").
 		Where("business_bookmarks.account_id = ? AND businesses.is_active = ? AND businesses.status != ?", accountID, true, "deleted").
 		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope).
 		Order("business_bookmarks.created_at DESC").
 		Limit(100).
 		Find(&businesses).Error
@@ -234,7 +237,8 @@ func (r *repository) GetSimilarBusinesses(category string, city string, currentB
 	// Find other active, KYC-verified businesses in the same city.
 	query := r.db.Preload("Categories").Preload("Hours").
 		Where("city = ? AND business_id != ? AND is_active = ? AND status != ?", city, currentBusinessID, true, "deleted").
-		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')")
+		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
+		Scopes(scopes.ApprovedBusinessScope)
 
 	if category != "" && category != "General" {
 		query = query.Joins("JOIN business_category_tags bct ON bct.business_id = businesses.business_id").

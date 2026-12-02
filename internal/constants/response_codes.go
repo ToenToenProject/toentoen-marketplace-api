@@ -6,9 +6,10 @@ const (
 	FailedValidation = "A1"
 	InvalidParam     = "A2"
 
-	FailedAuth      = "B1"
-	AuthThirdParty  = "B2"
-	ForbiddenAccess = "B3"
+	FailedAuth          = "B1"
+	AuthThirdParty      = "B2"
+	ForbiddenAccess     = "B3"
+	BusinessNotApproved = "BUSINESS_NOT_APPROVED"
 
 	DataNotFound  = "C1"
 	UserNotFound  = "C2"

@@ -854,8 +854,8 @@ func SyncBusiness(db *gorm.DB, businessID string) error {
 		return err
 	}
 
-	// If business is inactive, soft-deleted, or owner KYC is not yet verified, remove from public search index
-	if !b.IsActive || b.Status == "deleted" || !kychelper.IsOwnerKYCVerified(db, b.AccountID) {
+	// If business is inactive, soft-deleted, not approved, or owner KYC is not yet verified, remove from public search index
+	if !b.IsActive || b.Status == "deleted" || b.VerificationStatus != models.BusinessVerificationApproved || !kychelper.IsOwnerKYCVerified(db, b.AccountID) {
 		_ = DeleteBusinessDoc(businessID)
 		_ = DeleteBusinessProductsDoc(db, businessID)
 		return nil
@@ -1020,10 +1020,10 @@ func SyncAllBusinesses(db *gorm.DB) (int, error) {
 		return 0, nil
 	}
 
-	// Remove unverified or inactive businesses from the public search index.
+	// Remove unverified, unapproved, or inactive businesses from the public search index.
 	var hiddenBizIDs []string
 	if errHidden := db.Table("businesses").
-		Where("is_active = ? OR status = ? OR NOT EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')", false, "deleted").
+		Where("is_active = ? OR status = ? OR verification_status != ? OR NOT EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')", false, "deleted", models.BusinessVerificationApproved).
 		Pluck("business_id", &hiddenBizIDs).Error; errHidden == nil && len(hiddenBizIDs) > 0 {
 		bizIndex := Client.Index("businesses")
 		_, _ = bizIndex.DeleteDocuments(hiddenBizIDs, nil)
@@ -1035,7 +1035,7 @@ func SyncAllBusinesses(db *gorm.DB) (int, error) {
 
 	var businesses []models.Business
 	err := db.Preload("Hours").Preload("Categories").Preload("Tags").
-		Where("businesses.is_active = ? AND businesses.status != ?", true, "deleted").
+		Where("businesses.is_active = ? AND businesses.status != ? AND businesses.verification_status = ?", true, "deleted", models.BusinessVerificationApproved).
 		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
 		Find(&businesses).Error
 	if err != nil {
@@ -1106,7 +1106,7 @@ func SyncAllProducts(db *gorm.DB) (int, error) {
 
 	var businesses []models.Business
 	err := db.Preload("Hours").Preload("Categories").
-		Where("businesses.is_active = ? AND businesses.status != ?", true, "deleted").
+		Where("businesses.is_active = ? AND businesses.status != ? AND businesses.verification_status = ?", true, "deleted", models.BusinessVerificationApproved).
 		Where("EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')").
 		Find(&businesses).Error
 	if err != nil {
