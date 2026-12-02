@@ -472,11 +472,18 @@ func getOTPEmailContent(subject string, customDesc ...string) otpEmailContent {
 	}
 }
 
-// SendWAOTP delivers an OTP code over WhatsApp via Fonnte, falling back to console logging in development environments.
+// SendWAOTP delivers an OTP code over WhatsApp via Meta WhatsApp Cloud API (if configured)
+// or Fonnte, falling back to console logging in development environments.
 func SendWAOTP(phoneNumber string, otp string, customMessage ...string) error {
 	phoneNumber = strings.TrimSpace(phoneNumber)
 	if phoneNumber == "" {
 		return errors.New("nomor telepon tujuan tidak boleh kosong")
+	}
+
+	waToken := strings.TrimSpace(os.Getenv("WHATSAPP_TOKEN"))
+	waPhoneID := strings.TrimSpace(os.Getenv("WHATSAPP_PHONE_NUMBER_ID"))
+	if waToken != "" && waPhoneID != "" {
+		return sendWAOTPViaMeta(phoneNumber, otp, waToken, waPhoneID)
 	}
 
 	fonnteToken := strings.TrimSpace(os.Getenv("FONNTE_TOKEN"))
@@ -523,6 +530,85 @@ func SendWAOTP(phoneNumber string, otp string, customMessage ...string) error {
 	if os.Getenv("APP_ENV") != "production" {
 		log.Printf("[OTP-WA-DEV] Kode OTP verifikasi untuk nomor %s adalah: %s", phoneNumber, otp)
 	}
+	return nil
+}
+
+func sendWAOTPViaMeta(phoneNumber, otp, waToken, waPhoneID string) error {
+	apiURL := strings.TrimRight(strings.TrimSpace(os.Getenv("WHATSAPP_API_URL")), "/")
+	if apiURL == "" {
+		apiURL = "https://graph.facebook.com/v20.0"
+	}
+	templateName := strings.TrimSpace(os.Getenv("WHATSAPP_OTP_TEMPLATE"))
+	if templateName == "" {
+		templateName = "toentoen_otp_auth"
+	}
+	langCode := strings.TrimSpace(os.Getenv("WHATSAPP_OTP_LANG"))
+	if langCode == "" {
+		langCode = "id"
+	}
+
+	normalizedPhone := NormalizePhoneNumber(phoneNumber)
+	if normalizedPhone == "" {
+		normalizedPhone = strings.TrimPrefix(phoneNumber, "+")
+	}
+
+	components := []map[string]interface{}{
+		{
+			"type": "body",
+			"parameters": []map[string]interface{}{
+				{"type": "text", "text": otp},
+			},
+		},
+	}
+	if strings.ToLower(strings.TrimSpace(os.Getenv("WHATSAPP_OTP_INCLUDE_BUTTON"))) != "false" {
+		components = append(components, map[string]interface{}{
+			"type":     "button",
+			"sub_type": "url",
+			"index":    "0",
+			"parameters": []map[string]interface{}{
+				{"type": "text", "text": otp},
+			},
+		})
+	}
+
+	payload := map[string]interface{}{
+		"messaging_product": "whatsapp",
+		"to":                normalizedPhone,
+		"type":              "template",
+		"template": map[string]interface{}{
+			"name":       templateName,
+			"language":   map[string]string{"code": langCode},
+			"components": components,
+		},
+	}
+
+	jsonPayload, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("gagal memproses payload Meta WhatsApp: %w", err)
+	}
+
+	endpoint := fmt.Sprintf("%s/%s/messages", apiURL, waPhoneID)
+	req, err := http.NewRequest("POST", endpoint, bytes.NewBuffer(jsonPayload))
+	if err != nil {
+		return fmt.Errorf("gagal membuat request Meta WhatsApp: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+waToken)
+	req.Header.Set("Content-Type", "application/json")
+
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Printf("[OTP-WA-META-ERROR] Gagal mengirim WA OTP ke %s: %v", normalizedPhone, err)
+		return fmt.Errorf("gagal mengirim WA OTP: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		log.Printf("[OTP-WA-META-ERROR] Meta Graph API mengembalikan status: %d", resp.StatusCode)
+		return fmt.Errorf("gagal mengirim OTP via Meta WhatsApp, status: %d", resp.StatusCode)
+	}
+
+	log.Printf("[OTP-WA-META-SUCCESS] WA OTP berhasil dikirim ke %s", normalizedPhone)
 	return nil
 }
 

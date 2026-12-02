@@ -1,7 +1,10 @@
 package utils
 
 import (
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -133,6 +136,41 @@ func TestGomailEmbedOutput(t *testing.T) {
 		if strings.HasPrefix(l, "Content-") || strings.HasPrefix(l, "--") {
 			t.Logf("HEADER: %s", l)
 		}
+	}
+}
+
+func TestSendWAOTPViaMeta(t *testing.T) {
+	var gotAuth string
+	var gotPath string
+	var gotBody map[string]interface{}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotPath = r.URL.Path
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"messaging_product":"whatsapp","messages":[{"id":"wamid.123"}]}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("WHATSAPP_API_URL", srv.URL)
+	t.Setenv("WHATSAPP_TOKEN", "test_meta_token")
+	t.Setenv("WHATSAPP_PHONE_NUMBER_ID", "999888777")
+	t.Setenv("WHATSAPP_OTP_TEMPLATE", "toentoen_otp_auth")
+	t.Setenv("WHATSAPP_OTP_LANG", "id")
+
+	if err := SendWAOTP("081234567890", "654321"); err != nil {
+		t.Fatalf("SendWAOTP failed: %v", err)
+	}
+	if gotAuth != "Bearer test_meta_token" {
+		t.Errorf("Authorization = %q, want Bearer test_meta_token", gotAuth)
+	}
+	if gotPath != "/999888777/messages" {
+		t.Errorf("Path = %q, want /999888777/messages", gotPath)
+	}
+	if gotBody["to"] != "6281234567890" {
+		t.Errorf("to = %v, want 6281234567890", gotBody["to"])
 	}
 }
 

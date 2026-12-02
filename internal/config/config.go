@@ -51,6 +51,8 @@ type AppConfig struct {
 	WhatsAppToken         string
 	WhatsAppPhoneNumberID string
 	WhatsAppVerifyToken   string
+	WhatsAppOTPTemplate   string
+	WhatsAppOTPLang       string
 }
 
 var Envs *AppConfig
@@ -104,6 +106,8 @@ func InitConfig() {
 		WhatsAppToken:         getEnv("WHATSAPP_TOKEN", ""),
 		WhatsAppPhoneNumberID: getEnv("WHATSAPP_PHONE_NUMBER_ID", ""),
 		WhatsAppVerifyToken:   getEnv("WHATSAPP_VERIFY_TOKEN", ""),
+		WhatsAppOTPTemplate:   getEnv("WHATSAPP_OTP_TEMPLATE", "toentoen_otp_auth"),
+		WhatsAppOTPLang:       getEnv("WHATSAPP_OTP_LANG", "id"),
 	}
 
 	if Envs.AppEnv == "production" {
