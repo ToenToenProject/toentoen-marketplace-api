@@ -305,7 +305,7 @@ type BusinessWithPreview struct {
 // ToggleLiveInput represents the request payload to toggle live streaming.
 type ToggleLiveInput struct {
 	IsLive   bool    `json:"is_live"`
-	Platform *string `json:"platform"` // "tiktok" atau "instagram"
+	Platform *string `json:"platform"` // "tiktok", "instagram", atau "both" ("all")
 }
 
 // LiveStatusResponse represents the updated live streaming status.

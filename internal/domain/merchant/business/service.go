@@ -1375,11 +1375,15 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 			return nil, utils.NewBusinessNotApprovedError("Fitur live streaming belum dapat diaktifkan karena bisnis Anda belum disetujui admin")
 		}
 		if input.Platform == nil || strings.TrimSpace(*input.Platform) == "" {
-			return nil, errors.New("platform live streaming wajib dipilih ('tiktok' atau 'instagram')")
+			return nil, errors.New("platform live streaming wajib dipilih ('tiktok', 'instagram', atau 'both')")
 		}
 
 		platform := strings.ToLower(strings.TrimSpace(*input.Platform))
+		if platform == "all" {
+			platform = "both"
+		}
 		var socialURL string
+		var platformDisplay string
 
 		switch platform {
 		case "tiktok":
@@ -1387,13 +1391,23 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 				return nil, errors.New("bisnis ini belum mempunyai sosial media TikTok. Silakan lengkapi profil media sosial TikTok bisnis Anda terlebih dahulu sebelum mengaktifkan Live Streaming")
 			}
 			socialURL = formatSocialURL("tiktok", *business.SocialTiktok)
+			platformDisplay = "TikTok"
 		case "instagram":
 			if business.SocialInstagram == nil || strings.TrimSpace(*business.SocialInstagram) == "" {
 				return nil, errors.New("bisnis ini belum mempunyai sosial media Instagram. Silakan lengkapi profil media sosial Instagram bisnis Anda terlebih dahulu sebelum mengaktifkan Live Streaming")
 			}
 			socialURL = formatSocialURL("instagram", *business.SocialInstagram)
+			platformDisplay = "Instagram"
+		case "both":
+			hasTiktok := business.SocialTiktok != nil && strings.TrimSpace(*business.SocialTiktok) != ""
+			hasInstagram := business.SocialInstagram != nil && strings.TrimSpace(*business.SocialInstagram) != ""
+			if !hasTiktok || !hasInstagram {
+				return nil, errors.New("bisnis ini harus mempunyai sosial media TikTok dan Instagram terlebih dahulu sebelum mengaktifkan Live Streaming di kedua platform")
+			}
+			socialURL = formatSocialURL("instagram", *business.SocialInstagram)
+			platformDisplay = "Instagram & TikTok"
 		default:
-			return nil, errors.New("platform live streaming tidak valid. Platform yang didukung saat ini hanya 'tiktok' dan 'instagram'")
+			return nil, errors.New("platform live streaming tidak valid. Platform yang didukung saat ini hanya 'tiktok', 'instagram', dan 'both'")
 		}
 
 		business.IsLive = true
@@ -1411,6 +1425,7 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 			log.Printf("❌ [ToggleLiveStatus] Error updating live status for business %s: %v", business.BusinessID, err)
 			return nil, errors.New("gagal memperbarui status live toko")
 		}
+		go meilisearch.SyncBusiness(database.DB, business.BusinessID)
 
 		// Poin 4 & 7: Broadcast notifikasi secara asinkron di background goroutine
 		if shouldSendNotif && s.notifService != nil {
@@ -1418,7 +1433,6 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 			if business.BusinessName != nil && strings.TrimSpace(*business.BusinessName) != "" {
 				bName = strings.TrimSpace(*business.BusinessName)
 			}
-			platformDisplay := strings.ToUpper(platform[:1]) + platform[1:]
 			bizID := business.BusinessID
 			reqID := requesterID
 			sURL := socialURL
@@ -1473,6 +1487,7 @@ func (s *businessService) ToggleLiveStatus(requesterID, businessID string, input
 		log.Printf("❌ [ToggleLiveStatus] Error turning off live status for business %s: %v", business.BusinessID, err)
 		return nil, errors.New("gagal menonaktifkan status live toko")
 	}
+	go meilisearch.SyncBusiness(database.DB, business.BusinessID)
 
 	// 🏁 Poin 5-2: Notifikasi sesi siaran langsung selesai
 	if s.notifService != nil {

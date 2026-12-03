@@ -641,6 +641,7 @@ func main() {
 	sharedBusinessScope.Patch("/schedule-confirmation", businessHandler.ConfirmSchedule)
 	// Live streaming strictly requires verified KYC status.
 	sharedBusinessScope.Patch("/toggle-live", middlewares.RequireKYC, businessHandler.ToggleLiveStatus)
+	sharedBusinessScope.Patch("/live", middlewares.RequireKYC, businessHandler.ToggleLiveStatus)
 
 	// Admin permissions scoped to business.
 	sharedBusinessScope.Get("/admins/:admin_id/permissions", businessAdminHandler.GetPermissions)

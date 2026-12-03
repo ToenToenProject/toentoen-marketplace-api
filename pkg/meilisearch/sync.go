@@ -50,6 +50,9 @@ type MeiliBusinessDocument struct {
 	PreviewImages    []string            `json:"preview_images"`
 	IsOpen           bool                `json:"is_open"`
 	IsManuallyClosed bool                `json:"is_manually_closed"`
+	IsLive           bool                `json:"is_live"`
+	LivePlatform     string              `json:"live_platform,omitempty"`
+	LiveStartedAt    *int64              `json:"live_started_at,omitempty"`
 	CloseTime        string              `json:"close_time"`
 	Hours            []MeiliBusinessHour `json:"hours"`
 	Geo              GeoLocation         `json:"_geo"`
@@ -487,6 +490,7 @@ func BuildBusinessDocument(db *gorm.DB, b *models.Business) MeiliBusinessDocumen
 		PreviewImages:    previewImages,
 		IsOpen:           isOpen,
 		IsManuallyClosed: b.IsManuallyClosed,
+		IsLive:           b.IsLive && (b.LiveStartedAt == nil || time.Since(*b.LiveStartedAt) <= 4*time.Hour),
 		CloseTime:        closeTime,
 		Hours:            meiliHours,
 		CategoryID:       primaryCatID,
@@ -511,6 +515,16 @@ func BuildBusinessDocument(db *gorm.DB, b *models.Business) MeiliBusinessDocumen
 		City:            city,
 		AddressDetail:   addressDetail,
 		MatchedProducts: matchedPreviews,
+	}
+
+	if doc.IsLive {
+		if b.LivePlatform != nil {
+			doc.LivePlatform = strings.TrimSpace(*b.LivePlatform)
+		}
+		if b.LiveStartedAt != nil {
+			ts := b.LiveStartedAt.Unix()
+			doc.LiveStartedAt = &ts
+		}
 	}
 
 	if b.Latitude != nil && b.Longitude != nil {
