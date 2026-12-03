@@ -21,6 +21,9 @@ type TagGroup struct {
 	GroupID   int64  `gorm:"primaryKey;autoIncrement;column:group_id" json:"group_id"`
 	Slug      string `gorm:"column:slug;uniqueIndex;not null" json:"slug"`
 	Name      string `gorm:"column:name;not null" json:"name"`
+	Key       string `gorm:"-" json:"key,omitempty"`
+	LabelID   string `gorm:"column:label_id;default:''" json:"label_id"`
+	LabelEN   string `gorm:"column:label_en;default:''" json:"label_en"`
 	TagType   string `gorm:"column:tag_type;default:'characteristic'" json:"tag_type"`
 	SortOrder int    `gorm:"column:sort_order;default:0" json:"sort_order"`
 	IsActive  bool   `gorm:"column:is_active;default:true" json:"is_active"`
@@ -33,7 +36,10 @@ func (TagGroup) TableName() string {
 type Tag struct {
 	TagID      int64  `gorm:"primaryKey;autoIncrement;column:tag_id" json:"tag_id"`
 	Slug       string `gorm:"column:slug;uniqueIndex" json:"slug,omitempty"`
+	Key        string `gorm:"-" json:"key,omitempty"`
 	Name       string `gorm:"not null;column:name" json:"name"`
+	LabelID    string `gorm:"column:label_id;default:''" json:"label_id"`
+	LabelEN    string `gorm:"column:label_en;default:''" json:"label_en"`
 	TagType    string `gorm:"column:tag_type;default:'characteristic'" json:"tag_type,omitempty"`
 	GroupID    *int64 `gorm:"column:group_id;index" json:"group_id,omitempty"`
 	GroupSlug  string `gorm:"-" json:"group_slug,omitempty"`

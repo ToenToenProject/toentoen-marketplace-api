@@ -2,6 +2,7 @@ package meta
 
 import (
 	"strconv"
+	"strings"
 	"toentoen-backend/internal/constants"
 	"toentoen-backend/pkg/utils"
 
@@ -26,16 +27,22 @@ func (h *MetaHandler) GetCategories(c *fiber.Ctx) error {
 }
 
 func (h *MetaHandler) GetTags(c *fiber.Ctx) error {
-	var categoryID *int64
-	if catIDStr := c.Query("category_id"); catIDStr != "" {
-		if id, err := strconv.ParseInt(catIDStr, 10, 64); err == nil {
-			categoryID = &id
+	raw := strings.TrimSpace(c.Query("category_id"))
+	if raw == "" {
+		raw = strings.TrimSpace(c.Query("category_ids"))
+	}
+	var categoryIDs []int64
+	if raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if id, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64); err == nil && id > 0 {
+				categoryIDs = append(categoryIDs, id)
+			}
 		}
 	}
 
 	scope := c.Query("scope") // "global", "specific", or "" (all)
 
-	tags, err := h.service.GetTags(categoryID, scope)
+	tags, err := h.service.GetTagsByCategories(categoryIDs, scope)
 	if err != nil {
 		return utils.SendResponse(c, fiber.StatusInternalServerError, constants.InternalServerErr, "Gagal mengambil daftar tag", nil)
 	}

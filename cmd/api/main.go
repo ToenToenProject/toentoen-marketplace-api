@@ -75,6 +75,17 @@ func main() {
 			log.Printf("⚠️ Auto-seed Indonesia regions error: %v", errSeed)
 		}
 	}
+
+	// Auto-seed master categories & tags with label_id/label_en + legacy migration when needed
+	var emptyLabelGroups int64
+	if err := database.DB.Model(&models.TagGroup{}).Where("is_active = true AND (label_id = '' OR label_id IS NULL)").Count(&emptyLabelGroups).Error; err == nil && emptyLabelGroups > 0 {
+		if rep, errTagSeed := meta.SeedMasterCategoriesAndTags(database.DB, false); errTagSeed != nil {
+			log.Printf("⚠️ Auto-seed master categories & tags error: %v", errTagSeed)
+		} else if rep != nil {
+			log.Printf("🏷️ Master tags synced: %d categories, %d groups, %d tags (impacted businesses: %d, migrated links: %d)",
+				rep.CategoriesCount, rep.GroupsCount, rep.CanonicalTagsCount, rep.ImpactedBusinessCount, rep.MigratedTagLinksCount)
+		}
+	}
 	meilisearch.ConnectMeilisearch()
 	storage.InitS3Client()
 	config.InitFirebase()

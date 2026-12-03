@@ -14,6 +14,7 @@ const metaCacheTTL = 30 * time.Minute
 type MetaService interface {
 	GetCategories() ([]models.Category, error)
 	GetTags(categoryID *int64, scope string) ([]models.Tag, error)
+	GetTagsByCategories(categoryIDs []int64, scope string) ([]models.Tag, error)
 	GetStoreTypes() []map[string]string
 	GetOccupations() ([]models.Occupation, error)
 	GetProvinces(search string) ([]models.Province, error)
@@ -52,15 +53,27 @@ func (s *metaService) GetCategories() ([]models.Category, error) {
 }
 
 func (s *metaService) GetTags(categoryID *int64, scope string) ([]models.Tag, error) {
-	catKey := "all"
+	var ids []int64
 	if categoryID != nil {
-		catKey = fmt.Sprintf("%d", *categoryID)
+		ids = []int64{*categoryID}
+	}
+	return s.GetTagsByCategories(ids, scope)
+}
+
+func (s *metaService) GetTagsByCategories(categoryIDs []int64, scope string) ([]models.Tag, error) {
+	catKey := "all"
+	if len(categoryIDs) > 0 {
+		parts := make([]string, len(categoryIDs))
+		for i, id := range categoryIDs {
+			parts[i] = fmt.Sprintf("%d", id)
+		}
+		catKey = strings.Join(parts, ",")
 	}
 	scopeKey := strings.ToLower(strings.TrimSpace(scope))
 	if scopeKey == "" {
 		scopeKey = "all"
 	}
-	cacheKey := fmt.Sprintf("meta:tags:v1:%s:%s", catKey, scopeKey)
+	cacheKey := fmt.Sprintf("meta:tags:v2:%s:%s", catKey, scopeKey)
 
 	if config.RDB != nil {
 		if cached, err := config.RDB.Get(config.Ctx, cacheKey).Result(); err == nil && cached != "" {
@@ -71,7 +84,17 @@ func (s *metaService) GetTags(categoryID *int64, scope string) ([]models.Tag, er
 		}
 	}
 
-	res, err := s.metaRepo.GetAllTags(categoryID, scope)
+	var res []models.Tag
+	var err error
+	if len(categoryIDs) <= 1 {
+		var single *int64
+		if len(categoryIDs) == 1 {
+			single = &categoryIDs[0]
+		}
+		res, err = s.metaRepo.GetAllTags(single, scope)
+	} else {
+		res, err = s.metaRepo.GetTagsByCategories(categoryIDs, scope)
+	}
 	if err != nil {
 		return nil, err
 	}

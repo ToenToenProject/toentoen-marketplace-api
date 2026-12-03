@@ -86,6 +86,17 @@ func (m *mockMetaRepo) GetAllTags(categoryID *int64, scope string) ([]models.Tag
 	return m.tags, m.err
 }
 
+func (m *mockMetaRepo) GetTagsByCategories(categoryIDs []int64, scope string) ([]models.Tag, error) {
+	if len(categoryIDs) > 0 {
+		id := categoryIDs[0]
+		m.lastCatID = &id
+	} else {
+		m.lastCatID = nil
+	}
+	m.lastScope = scope
+	return m.tags, m.err
+}
+
 func (m *mockMetaRepo) GetAllOccupations() ([]models.Occupation, error) {
 	return nil, nil
 }
