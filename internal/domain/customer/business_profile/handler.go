@@ -1,12 +1,14 @@
 package business_profile
 
 import (
+	"errors"
 	"strings"
 	"toentoen-backend/internal/constants"
 	"toentoen-backend/internal/domain/shared/models"
 	"toentoen-backend/pkg/utils"
 
 	"github.com/gofiber/fiber/v2"
+	"gorm.io/gorm"
 )
 
 type Handler struct {
@@ -290,5 +292,47 @@ func (h *Handler) GetPosts(c *fiber.Ctx) error {
 		"responseCode": constants.Success,
 		"message":      "Daftar postingan berhasil diambil",
 		"data":         posts,
+	})
+}
+
+func (h *Handler) GetPostDetail(c *fiber.Ctx) error {
+	postID := strings.TrimSpace(c.Params("post_id"))
+	if postID == "" {
+		postID = strings.TrimSpace(c.Params("id"))
+	}
+	if postID == "" {
+		postID = strings.TrimSpace(c.Params("postId"))
+	}
+	if postID == "" {
+		return utils.SendResponse(c, fiber.StatusBadRequest, constants.FailedValidation, "ID postingan wajib diisi", nil)
+	}
+
+	var accountID string
+	if id, ok := c.Locals("account_id").(string); ok && id != "" {
+		accountID = id
+	}
+	if accountID == "" {
+		authID, _, errAuth := utils.GetRequesterInfo(c)
+		if errAuth == nil && authID != "" {
+			accountID = authID
+		}
+	}
+
+	post, err := h.service.GetPostByID(postID, accountID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Postingan tidak ditemukan", nil)
+		}
+		if errors.Is(err, ErrBusinessNotAvailable) {
+			return utils.SendResponse(c, fiber.StatusNotFound, constants.DataNotFound, "Toko tidak tersedia", nil)
+		}
+		return utils.SendResponse(c, fiber.StatusInternalServerError, constants.InternalServerErr, err.Error(), nil)
+	}
+
+	return c.Status(fiber.StatusOK).JSON(fiber.Map{
+		"status":       "success",
+		"responseCode": constants.Success,
+		"message":      "Detail postingan berhasil diambil",
+		"data":         post,
 	})
 }

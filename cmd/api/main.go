@@ -374,8 +374,10 @@ func main() {
 	api.Get("/webhook/whatsapp", webhookHandler.VerifyWhatsAppWebhook)
 	api.Post("/webhook/whatsapp", webhookHandler.HandleWhatsAppWebhookEvent)
 
-		// Legal & compliance routes (Google Play Store)
+	// Legal & compliance routes (Google Play Store)
 	registerLegalRoutes(app, api)
+	// Deep Link domain verification (.well-known) & browser fallback
+	registerDeepLinkRoutes(app)
 
 		// Public metadata routes (Categories, Tags)
 	metaGroup := api.Group("/meta")
@@ -449,6 +451,7 @@ func main() {
 	customerBusinessGroup.Get("/:business_id/products", businessProfileHandler.GetProducts)
 	customerBusinessGroup.Get("/:business_id/product-reviews/summary", productInteractionHandler.GetBusinessProductReviewsSummary)
 	customerBusinessGroup.Get("/:business_id/posts", middlewares.OptionalAuth, businessProfileHandler.GetPosts)
+	api.Get("/customer/posts/:post_id", middlewares.OptionalAuth, businessProfileHandler.GetPostDetail)
 
 	// User profile routes
 	protected := api.Group("/account", middlewares.RequireAuth)
@@ -552,6 +555,7 @@ func main() {
 
 	publicPostRoutes := api.Group("/posts")
 	publicPostRoutes.Get("/business/:business_id", middlewares.OptionalAuth, businessProfileHandler.GetPosts)
+	publicPostRoutes.Get("/:post_id", middlewares.OptionalAuth, businessProfileHandler.GetPostDetail)
 	publicPostRoutes.Post("/:post_id/like", middlewares.RequireAuth, middlewares.RequireEmailVerified, postInteractionHandler.ToggleLike)
 	publicPostRoutes.Post("/:post_id/comments", middlewares.RequireAuth, middlewares.RequireEmailVerified, postInteractionHandler.AddPostComment)
 	publicPostRoutes.Put("/:post_id/comments/:comment_id", middlewares.RequireAuth, middlewares.RequireEmailVerified, postInteractionHandler.EditPostComment)

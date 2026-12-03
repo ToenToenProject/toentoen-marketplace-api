@@ -46,6 +46,7 @@ type Repository interface {
 	GetActivePromotionPosts(businessID string) ([]models.BusinessPost, error)
 	GetAllProducts(businessID string, groupID string) ([]models.Product, error)
 	GetAllPosts(businessID string) ([]models.BusinessPost, error)
+	GetPostByID(postID string) (*models.BusinessPost, error)
 	GetPostLikesByAccount(accountID string, postIDs []string) (map[string]bool, error)
 }
 
@@ -383,6 +384,18 @@ func (r *repository) GetAllPosts(businessID string) ([]models.BusinessPost, erro
 		Order("created_at DESC").
 		Find(&posts).Error
 	return posts, err
+}
+
+func (r *repository) GetPostByID(postID string) (*models.BusinessPost, error) {
+	var post models.BusinessPost
+	err := r.db.
+		Preload("Business").
+		Where("post_id = ?", postID).
+		First(&post).Error
+	if err != nil {
+		return nil, err
+	}
+	return &post, nil
 }
 
 func (r *repository) GetPostLikesByAccount(accountID string, postIDs []string) (map[string]bool, error) {

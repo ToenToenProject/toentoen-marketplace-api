@@ -1,9 +1,12 @@
 package business_profile
 
 import (
+	"errors"
 	"testing"
 	"time"
 	"toentoen-backend/internal/domain/shared/models"
+
+	"gorm.io/gorm"
 )
 
 type mockBusinessProfileRepo struct {
@@ -15,6 +18,7 @@ type mockBusinessProfileRepo struct {
 	checkBookmarkFunc        func(accountID, businessID string) (bool, error)
 	getRecentProductsFunc    func(businessID string, limit int) ([]models.Product, error)
 	getRecentPostsFunc       func(businessID string, limit int) ([]models.BusinessPost, error)
+	getPostByIDFunc          func(postID string) (*models.BusinessPost, error)
 	getSimilarBusinessesFunc func(category string, city string, currentBusinessID string, limit int) ([]models.Business, error)
 	getRecentTopReviewsFunc  func(businessID string, limit int) ([]models.Review, error)
 	getSavedAndWishlistedBizIDsFunc func(accountID string) (SavedShopData, error)
@@ -129,6 +133,13 @@ func (m *mockBusinessProfileRepo) GetAllProductGroups(businessID string) ([]mode
 
 func (m *mockBusinessProfileRepo) GetAllPosts(businessID string) ([]models.BusinessPost, error) {
 	return []models.BusinessPost{}, nil
+}
+
+func (m *mockBusinessProfileRepo) GetPostByID(postID string) (*models.BusinessPost, error) {
+	if m.getPostByIDFunc != nil {
+		return m.getPostByIDFunc(postID)
+	}
+	return nil, gorm.ErrRecordNotFound
 }
 
 func (m *mockBusinessProfileRepo) GetPostLikesByAccount(accountID string, postIDs []string) (map[string]bool, error) {
@@ -325,6 +336,62 @@ func TestGetSavedAndWishlistedShops(t *testing.T) {
 	}
 	if resWish.TotalShops != 2 {
 		t.Errorf("expected 2 shops for filter wishlisted, got %d", resWish.TotalShops)
+	}
+}
+
+func TestGetPostByID_VerificationFilter(t *testing.T) {
+	approvedBiz := &models.Business{
+		BusinessID:         "BUS-OK",
+		IsActive:           true,
+		Status:             "active",
+		VerificationStatus: models.BusinessVerificationApproved,
+	}
+	pendingBiz := &models.Business{
+		BusinessID:         "BUS-PENDING",
+		IsActive:           true,
+		Status:             "active",
+		VerificationStatus: models.BusinessVerificationPending,
+	}
+
+	repo := &mockBusinessProfileRepo{
+		getPostByIDFunc: func(postID string) (*models.BusinessPost, error) {
+			switch postID {
+			case "POST-OK":
+				return &models.BusinessPost{
+					PostID:     "POST-OK",
+					BusinessID: "BUS-OK",
+					Content:    "Promo spesial",
+					Business:   approvedBiz,
+				}, nil
+			case "POST-PENDING":
+				return &models.BusinessPost{
+					PostID:     "POST-PENDING",
+					BusinessID: "BUS-PENDING",
+					Content:    "Hidden post",
+					Business:   pendingBiz,
+				}, nil
+			default:
+				return nil, gorm.ErrRecordNotFound
+			}
+		},
+	}
+
+	svc := NewService(repo, nil)
+
+	resp, err := svc.GetPostByID("POST-OK", "")
+	if err != nil {
+		t.Fatalf("expected approved post to succeed, got %v", err)
+	}
+	if resp.PostID != "POST-OK" || resp.Business == nil || resp.Business.BusinessID != "BUS-OK" {
+		t.Errorf("unexpected response: %+v", resp)
+	}
+
+	if _, err := svc.GetPostByID("POST-PENDING", ""); !errors.Is(err, ErrBusinessNotAvailable) {
+		t.Errorf("expected ErrBusinessNotAvailable for pending business, got %v", err)
+	}
+
+	if _, err := svc.GetPostByID("POST-MISSING", ""); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Errorf("expected gorm.ErrRecordNotFound for missing post, got %v", err)
 	}
 }
 
