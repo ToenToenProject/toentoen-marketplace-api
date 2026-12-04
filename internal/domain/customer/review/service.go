@@ -685,7 +685,7 @@ func (s *reviewService) GetSmartDisplayReviews(businessID, currentAccountID stri
 	}
 
 	// Map ke Response DTO
-	var responses []models.BusinessReviewResponse
+	responses := make([]models.BusinessReviewResponse, 0)
 	for _, sr := range selected {
 		r := sr.Review
 		isLikedByMe := false
@@ -750,7 +750,7 @@ func (s *reviewService) GetAllReviews(businessID, currentAccountID string, page,
 		staffMap[sid] = true
 	}
 
-	var responses []models.BusinessReviewResponse
+	responses := make([]models.BusinessReviewResponse, 0)
 	for _, r := range reviews {
 		likes, _ := s.reviewRepo.GetReviewLikes(r.ReviewID)
 		isLikedByMe := false

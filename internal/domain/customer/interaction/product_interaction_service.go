@@ -572,7 +572,7 @@ func (s *productInteractionService) GetSmartDisplayProductReviews(productID, cur
 	}
 
 	// Map ke Response DTO
-	var responses []models.ProductReviewResponse
+	responses := make([]models.ProductReviewResponse, 0)
 	for _, sr := range selected {
 		r := sr.Review
 		isLikedByMe := false
@@ -694,7 +694,7 @@ func (s *productInteractionService) GetAllProductReviewsPaginated(productID, cur
 		staffMap[sid] = true
 	}
 
-	var responses []models.ProductReviewResponse
+	responses := make([]models.ProductReviewResponse, 0)
 	for _, r := range reviews {
 		likes, _ := s.repo.GetReviewLikes(r.ReviewID)
 		isLikedByMe := false
