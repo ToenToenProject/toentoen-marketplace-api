@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 
 	"github.com/redis/go-redis/v9"
 )
@@ -24,16 +25,25 @@ func ConnectRedis() {
 		redisPort = "6379"
 	}
 
+	redisDB := 0
+	if rawDB := os.Getenv("REDIS_DB"); rawDB != "" {
+		if parsed, err := strconv.Atoi(rawDB); err == nil && parsed >= 0 {
+			redisDB = parsed
+		} else {
+			log.Printf("⚠️ Invalid REDIS_DB %q, falling back to 0", rawDB)
+		}
+	}
+
 	addr := fmt.Sprintf("%s:%s", redisHost, redisPort)
 
 	RDB = redis.NewClient(&redis.Options{
 		Addr:     addr,
 		Password: os.Getenv("REDIS_PASSWORD"),
-		DB:       0,
+		DB:       redisDB,
 	})
 
 	if err := RDB.Ping(Ctx).Err(); err != nil {
-		log.Fatalf("Gagal terhubung ke Redis di %s: %v", addr, err)
+		log.Fatalf("Gagal terhubung ke Redis di %s (DB %d): %v", addr, redisDB, err)
 	}
-	log.Println("🚀 Berhasil terhubung ke Redis!")
+	log.Printf("🚀 Berhasil terhubung ke Redis (DB %d)!", redisDB)
 }

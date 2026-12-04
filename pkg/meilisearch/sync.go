@@ -153,7 +153,7 @@ func InitMeilisearchIndices() {
 	}
 
 	// Configure "businesses" index.
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	bizFilterable := &[]interface{}{
 		"_geo",
 		"rating",
@@ -212,18 +212,18 @@ func InitMeilisearchIndices() {
 
 	// Configure "products" index.
 	primaryKey := "id"
-	if _, err := Client.GetIndex("products"); err != nil {
+	if _, err := Client.GetIndex(ProductsIndexName()); err != nil {
 		_, _ = Client.CreateIndex(&meilisearch.IndexConfig{
-			Uid:        "products",
+			Uid:        ProductsIndexName(),
 			PrimaryKey: primaryKey,
 		})
 	} else {
-		idx, _ := Client.GetIndex("products")
+		idx, _ := Client.GetIndex(ProductsIndexName())
 		if idx != nil && idx.PrimaryKey == "" {
 			_, _ = idx.UpdateIndex(&meilisearch.UpdateIndexRequestParams{PrimaryKey: primaryKey})
 		}
 	}
-	prodIndex := Client.Index("products")
+	prodIndex := Client.Index(ProductsIndexName())
 	prodFilterable := &[]interface{}{
 		"_geo",
 		"price",
@@ -876,7 +876,7 @@ func SyncBusiness(db *gorm.DB, businessID string) error {
 	}
 
 	doc := BuildBusinessDocument(db, &b)
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	_, err = bizIndex.AddDocuments([]MeiliBusinessDocument{doc}, nil)
 	if err != nil {
 		log.Printf("⚠️ Gagal sync business %s (%s) ke Meilisearch: %v", businessID, doc.Name, err)
@@ -920,7 +920,7 @@ func SyncProduct(db *gorm.DB, productID string) error {
 	}
 
 	doc := BuildProductDocument(db, &p, &b)
-	prodIndex := Client.Index("products")
+	prodIndex := Client.Index(ProductsIndexName())
 	primaryKey := "id"
 	_, err := prodIndex.AddDocuments([]MeiliProductDocument{doc}, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 	return err
@@ -942,7 +942,7 @@ func SyncBusinessProducts(db *gorm.DB, businessID string) error {
 		return err
 	}
 
-	prodIndex := Client.Index("products")
+	prodIndex := Client.Index(ProductsIndexName())
 	if !b.IsActive || b.Status == "deleted" || !kychelper.IsOwnerKYCVerified(db, b.AccountID) {
 		ids := make([]string, len(products))
 		for i, p := range products {
@@ -995,7 +995,7 @@ func DeleteProductDoc(productID string) error {
 	if Client == nil || productID == "" {
 		return nil
 	}
-	prodIndex := Client.Index("products")
+	prodIndex := Client.Index(ProductsIndexName())
 	_, err := prodIndex.DeleteDocument(productID, nil)
 	return err
 }
@@ -1010,7 +1010,7 @@ func DeleteBusinessProductsDoc(db *gorm.DB, businessID string) error {
 		db.Model(&models.Product{}).Where("business_id = ?", businessID).Pluck("product_id", &productIDs)
 	}
 	if len(productIDs) > 0 {
-		prodIndex := Client.Index("products")
+		prodIndex := Client.Index(ProductsIndexName())
 		_, err := prodIndex.DeleteDocuments(productIDs, nil)
 		return err
 	}
@@ -1022,7 +1022,7 @@ func DeleteBusinessDoc(businessID string) error {
 	if Client == nil || businessID == "" {
 		return nil
 	}
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	_, err := bizIndex.DeleteDocument(businessID, nil)
 	return err
 }
@@ -1039,11 +1039,11 @@ func SyncAllBusinesses(db *gorm.DB) (int, error) {
 	if errHidden := db.Table("businesses").
 		Where("is_active = ? OR status = ? OR verification_status != ? OR NOT EXISTS (SELECT 1 FROM owners o WHERE o.account_id = businesses.account_id AND o.kyc_status = 'verified')", false, "deleted", models.BusinessVerificationApproved).
 		Pluck("business_id", &hiddenBizIDs).Error; errHidden == nil && len(hiddenBizIDs) > 0 {
-		bizIndex := Client.Index("businesses")
+		bizIndex := Client.Index(BusinessesIndexName())
 		_, _ = bizIndex.DeleteDocuments(hiddenBizIDs, nil)
 		var hiddenProdIDs []string
 		if errHP := db.Model(&models.Product{}).Where("business_id IN ?", hiddenBizIDs).Pluck("product_id", &hiddenProdIDs).Error; errHP == nil && len(hiddenProdIDs) > 0 {
-			_, _ = Client.Index("products").DeleteDocuments(hiddenProdIDs, nil)
+			_, _ = Client.Index(ProductsIndexName()).DeleteDocuments(hiddenProdIDs, nil)
 		}
 	}
 
@@ -1067,7 +1067,7 @@ func SyncAllBusinesses(db *gorm.DB) (int, error) {
 		bizDocs = append(bizDocs, BuildBusinessDocument(db, &businesses[i]))
 	}
 
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	_, err = bizIndex.AddDocuments(bizDocs, nil)
 	if err != nil {
 		log.Printf("⚠️ Gagal upload batch businesses ke Meilisearch: %v", err)
@@ -1100,7 +1100,7 @@ func SyncAllBusinesses(db *gorm.DB) (int, error) {
 	}
 
 	if len(prodDocs) > 0 {
-		prodIndex := Client.Index("products")
+		prodIndex := Client.Index(ProductsIndexName())
 		primaryKey := "id"
 		_, err = prodIndex.AddDocuments(prodDocs, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 		if err != nil {
@@ -1158,7 +1158,7 @@ func SyncAllProducts(db *gorm.DB) (int, error) {
 	}
 
 	if len(prodDocs) > 0 {
-		prodIndex := Client.Index("products")
+		prodIndex := Client.Index(ProductsIndexName())
 		primaryKey := "id"
 		_, err = prodIndex.AddDocuments(prodDocs, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 		if err != nil {
@@ -1204,7 +1204,7 @@ func UpdateBusinessStatus(db *gorm.DB, businessID string) error {
 
 	primaryKey := "id"
 	// Update "businesses" index.
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	updateDoc := map[string]interface{}{
 		"id":                 b.BusinessID,
 		"is_open":            isOpen,
@@ -1226,7 +1226,7 @@ func UpdateBusinessStatus(db *gorm.DB, businessID string) error {
 				"is_open": isOpen,
 			})
 		}
-		prodIndex := Client.Index("products")
+		prodIndex := Client.Index(ProductsIndexName())
 		_, _ = prodIndex.UpdateDocuments(prodUpdates, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 	}
 
@@ -1247,7 +1247,7 @@ func BatchUpdateBusinessStatuses(updates []BusinessStatusBatchUpdate) error {
 		return nil
 	}
 	primaryKey := "id"
-	bizIndex := Client.Index("businesses")
+	bizIndex := Client.Index(BusinessesIndexName())
 	_, err := bizIndex.UpdateDocuments(updates, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 	return err
 }
@@ -1276,7 +1276,7 @@ func SyncPromotion(db *gorm.DB, promotionID string) error {
 		var b models.Business
 		_ = db.Preload("Hours").Preload("Categories").Where("business_id = ?", prm.BusinessID).First(&b).Error
 		doc := BuildBundlingDocument(db, &prm, &b)
-		prodIndex := Client.Index("products")
+		prodIndex := Client.Index(ProductsIndexName())
 		primaryKey := "id"
 		_, err := prodIndex.AddDocuments([]MeiliProductDocument{doc}, &meilisearch.DocumentOptions{PrimaryKey: &primaryKey})
 		return err

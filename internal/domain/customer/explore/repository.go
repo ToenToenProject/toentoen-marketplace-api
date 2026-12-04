@@ -354,7 +354,7 @@ func (r *exploreRepository) SearchBusinesses(req SearchRequest) ([]MeiliBusiness
 
 	// Execute search via Meilisearch when available.
 	if myMeili.Client != nil {
-		index := myMeili.Client.Index("businesses")
+		index := myMeili.Client.Index(myMeili.BusinessesIndexName())
 
 		fetchLimit := int64(300)
 		if req.Limit > 0 && (req.Offset+req.Limit)*3 > fetchLimit {
@@ -525,7 +525,7 @@ func (r *exploreRepository) SearchProducts(req SearchRequest) ([]MeiliProductDoc
 
 	// Execute Meilisearch query when client is active.
 	if myMeili.Client != nil {
-		index := myMeili.Client.Index("products")
+		index := myMeili.Client.Index(myMeili.ProductsIndexName())
 
 		fetchLimit := int64(300)
 		if req.Limit > 0 && (req.Offset+req.Limit)*3 > fetchLimit {

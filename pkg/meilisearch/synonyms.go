@@ -174,10 +174,10 @@ func SyncSynonymsFromDB(db *gorm.DB) error {
 		return nil
 	}
 
-	if _, err := Client.Index("businesses").UpdateSynonyms(&merged); err != nil {
+	if _, err := Client.Index(BusinessesIndexName()).UpdateSynonyms(&merged); err != nil {
 		return err
 	}
-	if _, err := Client.Index("products").UpdateSynonyms(&merged); err != nil {
+	if _, err := Client.Index(ProductsIndexName()).UpdateSynonyms(&merged); err != nil {
 		return err
 	}
 	log.Printf("🔍 Meilisearch synonyms synced (%d terms)", len(merged))

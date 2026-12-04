@@ -1158,9 +1158,9 @@ func (s *businessService) DeleteBusiness(ownerID, businessID string) error {
 
 	if meilisearch.Client != nil {
 		go func() {
-			_, _ = meilisearch.Client.Index("businesses").DeleteDocument(businessID, nil)
+			_, _ = meilisearch.Client.Index(meilisearch.BusinessesIndexName()).DeleteDocument(businessID, nil)
 			for _, pid := range productIDs {
-				_, _ = meilisearch.Client.Index("products").DeleteDocument(pid, nil)
+				_, _ = meilisearch.Client.Index(meilisearch.ProductsIndexName()).DeleteDocument(pid, nil)
 			}
 		}()
 	}

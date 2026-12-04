@@ -504,10 +504,10 @@ func (s *profileService) VerifyDeleteOTPAndExecute(accountID string, otp string)
 	if len(deletedBusinessIDs) > 0 || len(deletedProductIDs) > 0 {
 		go func() {
 			for _, bID := range deletedBusinessIDs {
-				meilisearch.Client.Index("businesses").DeleteDocument(bID, nil)
+				meilisearch.Client.Index(meilisearch.BusinessesIndexName()).DeleteDocument(bID, nil)
 			}
 			for _, pID := range deletedProductIDs {
-				meilisearch.Client.Index("products").DeleteDocument(pID, nil)
+				meilisearch.Client.Index(meilisearch.ProductsIndexName()).DeleteDocument(pID, nil)
 			}
 		}()
 	}
@@ -546,10 +546,10 @@ func (s *profileService) ForceDeleteAccount(identifier string) (*ForceDeleteResu
 	if len(deletedBusinessIDs) > 0 || len(deletedProductIDs) > 0 {
 		go func(bIDs, pIDs []string) {
 			for _, bID := range bIDs {
-				meilisearch.Client.Index("businesses").DeleteDocument(bID, nil)
+				meilisearch.Client.Index(meilisearch.BusinessesIndexName()).DeleteDocument(bID, nil)
 			}
 			for _, pID := range pIDs {
-				meilisearch.Client.Index("products").DeleteDocument(pID, nil)
+				meilisearch.Client.Index(meilisearch.ProductsIndexName()).DeleteDocument(pID, nil)
 			}
 		}(deletedBusinessIDs, deletedProductIDs)
 	}
