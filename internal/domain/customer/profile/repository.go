@@ -23,7 +23,7 @@ func NewPublicProfileRepository(db *gorm.DB) PublicProfileRepository {
 
 func (r *publicProfileRepository) GetAccountInfo(accountID string) (*models.Account, error) {
 	var account models.Account
-	if err := r.db.Preload("Customer").Where("account_id = ?", accountID).First(&account).Error; err != nil {
+	if err := r.db.Preload("Customer").Where("account_id = ? AND role = ?", accountID, "customer").First(&account).Error; err != nil {
 		return nil, err
 	}
 	return &account, nil

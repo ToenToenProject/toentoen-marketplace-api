@@ -308,18 +308,23 @@ func main() {
 	app.Use(logger.New())
 
 	// CORS Configuration
-	corsConfig := cors.Config{
-		AllowOrigins:     os.Getenv("FRONTEND_URL"),
-		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Requested-With, X-Internal-Secret",
-		AllowMethods:     "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD",
-		AllowCredentials: true,
+	allowOrigins := strings.TrimSpace(os.Getenv("FRONTEND_URL"))
+	allowCredentials := true
+	if allowOrigins == "" {
+		if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production") {
+			allowOrigins = "https://toentoen.com, https://www.toentoen.com, https://ops.toentoen.com"
+		} else {
+			allowOrigins = "*"
+			// Fiber v2 panics when AllowOrigins="*" is combined with AllowCredentials=true.
+			allowCredentials = false
+		}
 	}
 
-	// Fallback default for FRONTEND_URL.
-	if corsConfig.AllowOrigins == "" {
-		corsConfig.AllowOrigins = "*"
-		// Fiber v2 panics when AllowOrigins="*" is combined with AllowCredentials=true.
-		corsConfig.AllowCredentials = false
+	corsConfig := cors.Config{
+		AllowOrigins:     allowOrigins,
+		AllowHeaders:     "Origin, Content-Type, Accept, Authorization, X-Requested-With",
+		AllowMethods:     "GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD",
+		AllowCredentials: allowCredentials,
 	}
 
 	app.Use(cors.New(corsConfig))
@@ -440,7 +445,7 @@ func main() {
 
 	// Customer business profile & bookmark routes
 	customerBusinessGroup := api.Group("/customer/businesses")
-	customerBusinessGroup.Get("/bookmarks", middlewares.OptionalAuth, businessProfileHandler.GetBookmarks)
+	customerBusinessGroup.Get("/bookmarks", middlewares.RequireAuth, middlewares.AllowRoles("customer"), businessProfileHandler.GetBookmarks)
 	customerBusinessGroup.Get("/:business_id", middlewares.OptionalAuth, businessProfileHandler.GetProfile)
 	customerBusinessGroup.Post("/:business_id/bookmark", middlewares.RequireAuth, middlewares.RequireEmailVerified, businessProfileHandler.ToggleBookmark)
 	customerBusinessGroup.Post("/:business_id/like", middlewares.RequireAuth, middlewares.RequireEmailVerified, businessProfileHandler.ToggleLike)
@@ -507,7 +512,7 @@ func main() {
 	customerSignalGroup.Patch("/:signal_id/close", customerSignalHandler.CloseSignal)
 	customerSignalGroup.Patch("/:signal_id/complete", customerSignalHandler.CompleteSignal)
 
-	customerConvGroup := api.Group("/customer/conversations", middlewares.RequireAuth, middlewares.RequireEmailVerified)
+	customerConvGroup := api.Group("/customer/conversations", middlewares.RequireAuth, middlewares.AllowRoles("customer"), middlewares.RequireEmailVerified)
 	customerConvGroup.Get("/", customerSignalHandler.GetMyConversations)
 	customerConvGroup.Get("/:conversation_id/messages", customerSignalHandler.GetMessages)
 	customerConvGroup.Post("/:conversation_id/messages", customerSignalHandler.SendMessage)
@@ -787,7 +792,7 @@ func main() {
 	locationGroup.Post("/update", middlewares.RequireAuth, locationHTTPHandler.UpdateLocationHTTP)
 
 	// Customer profile routes
-	api.Get("/customer/profile/:account_id/summary", middlewares.OptionalAuth, publicProfileHandler.GetPublicProfileSummary)
+	api.Get("/customer/profile/:account_id/summary", middlewares.RequireAuth, publicProfileHandler.GetPublicProfileSummary)
 
 	// Customer support live chat routes
 	supportGroup := api.Group("/support/chat", middlewares.RequireAuth, middlewares.RequireEmailVerified)
@@ -809,7 +814,7 @@ func main() {
 	feedbackGroup.Post("/", feedbackHandler.SendFeedback)
 
 		// Direct business chat routes
-	customerBizChat := api.Group("/customer/business-chat", middlewares.RequireAuth, middlewares.RequireEmailVerified)
+	customerBizChat := api.Group("/customer/business-chat", middlewares.RequireAuth, middlewares.AllowRoles("customer"), middlewares.RequireEmailVerified)
 	customerBizChat.Post("/:business_id/initiate", businessChatHandler.InitiateChat)
 	customerBizChat.Get("/conversations", businessChatHandler.GetCustomerConversations)
 
