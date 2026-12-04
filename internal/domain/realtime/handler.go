@@ -26,6 +26,18 @@ func NewWSHandler(hub *Hub) *WSHandler {
 	return &WSHandler{hub: hub}
 }
 
+// extractWSToken reads the JWT from the Authorization: Bearer header first,
+// falling back to the ?token= query parameter for legacy clients.
+func extractWSToken(c *fiber.Ctx) string {
+	authHeader := strings.TrimSpace(c.Get("Authorization"))
+	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+		if token := strings.TrimSpace(authHeader[7:]); token != "" {
+			return token
+		}
+	}
+	return strings.TrimSpace(c.Query("token"))
+}
+
 // UpgradeCheck validates WebSocket upgrade headers before dispatching to connection handler.
 func UpgradeCheck(c *fiber.Ctx) error {
 	if websocket.IsWebSocketUpgrade(c) {
@@ -44,10 +56,9 @@ func UpgradeCheck(c *fiber.Ctx) error {
 				}
 			}
 		}
-		// Authenticate WebSocket connection via JWT query parameter.
-		tokenString := c.Query("token")
+		tokenString := extractWSToken(c)
 		if tokenString == "" {
-			return utils.SendResponse(c, fiber.StatusUnauthorized, constants.FailedAuth, "token query parameter wajib diisi", nil)
+			return utils.SendResponse(c, fiber.StatusUnauthorized, constants.FailedAuth, "Header Authorization Bearer atau token query parameter wajib diisi", nil)
 		}
 
 		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
