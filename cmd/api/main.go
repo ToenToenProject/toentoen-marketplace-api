@@ -248,6 +248,7 @@ func main() {
 	supportChatRepo := support_chat.NewSupportChatRepository(database.DB)
 	supportChatService := support_chat.NewSupportChatService(supportChatRepo, wsHub, notifService)
 	supportChatHandler := support_chat.NewSupportChatHandler(supportChatService)
+	support_chat.StartCSChatPGListener(supportChatRepo, wsHub, notifService)
 
 	supportTicketRepo := support_ticket.NewSupportTicketRepository(database.DB)
 	supportTicketService := support_ticket.NewSupportTicketService(supportTicketRepo)

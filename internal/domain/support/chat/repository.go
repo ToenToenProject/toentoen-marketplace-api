@@ -36,7 +36,7 @@ func (r *supportChatRepository) FindActiveSessionByAccountID(accountID string) (
 		Preload("Account").
 		Preload("Business").
 		Preload("CSAdmin").
-		Where("account_id = ? AND status IN ('open', 'in_progress') AND user_hidden = false", accountID).
+		Where("account_id = ? AND status IN ('open', 'in_progress', 'pending') AND user_hidden = false", accountID).
 		Order("created_at DESC").
 		First(&session).Error
 	if err != nil {
