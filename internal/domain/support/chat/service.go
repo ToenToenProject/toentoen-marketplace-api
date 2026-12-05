@@ -303,6 +303,33 @@ func (s *supportChatService) SendMessage(sessionID string, senderID string, send
 		}()
 	}
 
+	// Persist permanent system waiting message on user's first message before any CS reply
+	if senderType == "user" {
+		if hasWaitOrReply, errCheck := s.repo.HasSystemWaitingOrCSReply(sessionID); errCheck == nil && !hasWaitOrReply {
+			waitAt := now.Add(1 * time.Millisecond)
+			waitText := "Mohon menunggu, admin kami akan segera membalas pesan Anda"
+			waitMsg := &models.CSChatMessage{
+				MessageID:   utils.GenerateUUID("LCM"),
+				SessionID:   sessionID,
+				SenderID:    "SYSTEM_WAIT",
+				SenderType:  "system",
+				SenderName:  "ToenToen Support",
+				MessageType: "system_event",
+				Content:     waitText,
+				IsRead:      true,
+				CreatedAt:   waitAt,
+			}
+			waitToSave := *waitMsg
+			waitToSave.Content, _ = crypto.Encrypt(waitText)
+			if errSave := s.repo.SaveMessage(&waitToSave); errSave == nil && s.hub != nil && s.hub.IsOnline(session.AccountID) {
+				s.hub.SendToAccount(session.AccountID, realtime.WSEvent{
+					Type: "CS_CHAT_NEW_MESSAGE",
+					Data: waitMsg,
+				})
+			}
+		}
+	}
+
 	return message, nil
 }
 

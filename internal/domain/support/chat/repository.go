@@ -20,6 +20,7 @@ type SupportChatRepository interface {
 	GetAdminHistory(limit int, cursor string) ([]models.CSChatSession, error)
 	AssignCSToSession(sessionID string, csAdminID string) error
 	GetAccountByID(accountID string) (*models.Account, error)
+	HasSystemWaitingOrCSReply(sessionID string) (bool, error)
 }
 
 type supportChatRepository struct {
@@ -226,4 +227,15 @@ func (r *supportChatRepository) GetAccountByID(accountID string) (*models.Accoun
 		return nil, err
 	}
 	return &account, nil
+}
+
+func (r *supportChatRepository) HasSystemWaitingOrCSReply(sessionID string) (bool, error) {
+	var count int64
+	err := r.db.Model(&models.CSChatMessage{}).
+		Where("session_id = ? AND (sender_id = 'SYSTEM_WAIT' OR LOWER(sender_type) IN ('cs', 'admin', 'agent'))", sessionID).
+		Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
 }
