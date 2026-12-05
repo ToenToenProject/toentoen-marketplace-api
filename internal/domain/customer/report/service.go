@@ -82,6 +82,8 @@ func normalizeReasonAndPriority(rawReason string) (string, string) {
 	lower := strings.ToLower(clean)
 
 	switch {
+	case strings.Contains(lower, "scam") || strings.Contains(lower, "sham"):
+		return clean, "high"
 	case strings.Contains(lower, "fake") || strings.Contains(lower, "fraud"):
 		return "Fake or fraudulent post", "high"
 	case strings.Contains(lower, "inaccurate") || strings.Contains(lower, "innacurate"):
