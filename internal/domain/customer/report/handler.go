@@ -6,6 +6,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"toentoen-backend/internal/constants"
 	"toentoen-backend/internal/domain/shared/models"
+	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/utils"
 )
 
@@ -257,5 +258,51 @@ func (h *Handler) SubmitReport(c *fiber.Ctx) error {
 func (h *Handler) GetReportCategories(c *fiber.Ctx) error {
 	targetType := c.Query("target_type")
 	categories := models.GetReportCategories(targetType)
-	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Daftar jenis laporan berhasil diambil", categories)
+
+	// Clone slice & merge custom C-Level report categories from public.master_categories
+	merged := make([]models.ReportCategory, len(categories))
+	for i, cat := range categories {
+		subs := make([]models.ReportSubCategory, len(cat.SubCategories))
+		copy(subs, cat.SubCategories)
+		cat.SubCategories = subs
+		merged[i] = cat
+	}
+
+	if database.DB != nil {
+		type masterCatRow struct {
+			ID         string `gorm:"column:id"`
+			TargetType string `gorm:"column:target_type"`
+			Name       string `gorm:"column:name"`
+		}
+		var rows []masterCatRow
+		q := database.DB.Table("public.master_categories").
+			Select("id, target_type, name").
+			Where("type = ? AND is_active = ?", "REPORT", true)
+		if targetType != "" {
+			q = q.Where("LOWER(target_type) = ?", strings.ToLower(strings.TrimSpace(targetType)))
+		}
+		if err := q.Order("created_at ASC").Find(&rows).Error; err == nil {
+			for _, r := range rows {
+				for i := range merged {
+					if strings.EqualFold(merged[i].TargetType, r.TargetType) {
+						exists := false
+						for _, s := range merged[i].SubCategories {
+							if strings.EqualFold(s.Name, r.Name) {
+								exists = true
+								break
+							}
+						}
+						if !exists {
+							merged[i].SubCategories = append(merged[i].SubCategories, models.ReportSubCategory{
+								ID:   r.ID,
+								Name: r.Name,
+							})
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Daftar jenis laporan berhasil diambil", merged)
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"toentoen-backend/internal/constants"
 	"toentoen-backend/internal/domain/shared/models"
+	"toentoen-backend/pkg/database"
 	"toentoen-backend/pkg/utils"
 
 	"github.com/gofiber/fiber/v2"
@@ -79,6 +80,62 @@ func (h *SupportTicketHandler) GetTicketDetail(c *fiber.Ctx) error {
 	}
 
 	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Detail tiket berhasil dimuat", detail)
+}
+
+type SupportTicketCategoryItem struct {
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	Description         string `json:"description,omitempty"`
+	DefaultPriorityFlag string `json:"default_priority_flag"`
+}
+
+// GetTicketCategories returns active support ticket categories (defaults + C-Level custom categories).
+func (h *SupportTicketHandler) GetTicketCategories(c *fiber.Ctx) error {
+	items := []SupportTicketCategoryItem{
+		{ID: "tck_cat_1", Name: "Kendala Transaksi", DefaultPriorityFlag: "YELLOW"},
+		{ID: "tck_cat_2", Name: "Pesanan & Layanan", DefaultPriorityFlag: "GREEN"},
+		{ID: "tck_cat_3", Name: "Akun & Keamanan", DefaultPriorityFlag: "YELLOW"},
+		{ID: "tck_cat_4", Name: "Lainnya", DefaultPriorityFlag: "GREEN"},
+	}
+
+	if database.DB != nil {
+		type masterRow struct {
+			ID                  string  `gorm:"column:id"`
+			Name                string  `gorm:"column:name"`
+			Description         *string `gorm:"column:description"`
+			DefaultPriorityFlag string  `gorm:"column:default_priority_flag"`
+		}
+		var rows []masterRow
+		if err := database.DB.Table("public.master_categories").
+			Select("id, name, description, default_priority_flag").
+			Where("type = ? AND is_active = ?", "SUPPORT_TICKET", true).
+			Order("created_at ASC").
+			Find(&rows).Error; err == nil {
+			for _, r := range rows {
+				exists := false
+				for _, it := range items {
+					if strings.EqualFold(it.Name, r.Name) {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					desc := ""
+					if r.Description != nil {
+						desc = *r.Description
+					}
+					items = append(items, SupportTicketCategoryItem{
+						ID:                  r.ID,
+						Name:                r.Name,
+						Description:         desc,
+						DefaultPriorityFlag: r.DefaultPriorityFlag,
+					})
+				}
+			}
+		}
+	}
+
+	return utils.SendResponse(c, fiber.StatusOK, constants.Success, "Daftar kategori support ticket berhasil dimuat", items)
 }
 
 

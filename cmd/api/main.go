@@ -394,6 +394,7 @@ func main() {
 	metaGroup.Get("/provinces", metaHandler.GetProvinces)
 	metaGroup.Get("/cities", metaHandler.GetCities)
 	metaGroup.Get("/report-categories", reportHandler.GetReportCategories)
+	metaGroup.Get("/ticket-categories", supportTicketHandler.GetTicketCategories)
 
 		// WebSocket route
 	api.Get("/ws", realtime.UpgradeCheck, websocket.New(wsHandler.Handle))
@@ -808,6 +809,7 @@ func main() {
 	ticketGroup := api.Group("/support/tickets", middlewares.RequireAuth, middlewares.RequireEmailVerified)
 	ticketGroup.Post("/", supportTicketHandler.CreateTicket)
 	ticketGroup.Get("/", supportTicketHandler.GetMyTickets)
+	ticketGroup.Get("/categories", supportTicketHandler.GetTicketCategories)
 	ticketGroup.Get("/:ticket_id", supportTicketHandler.GetTicketDetail)
 
 	// User feedback routes
