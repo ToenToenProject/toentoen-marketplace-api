@@ -7,7 +7,7 @@ import (
 
 
 type CreateReportInput struct {
-	TargetType  string   `json:"target_type" validate:"omitempty,oneof=business product review comment post"`
+	TargetType  string   `json:"target_type" validate:"omitempty"`
 	TargetID    string   `json:"target_id"`
 	Reason      string   `json:"reason" validate:"required"`
 	Description *string  `json:"description,omitempty"`

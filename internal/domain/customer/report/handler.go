@@ -271,12 +271,41 @@ func (h *Handler) GetReportCategories(c *fiber.Ctx) error {
 	if database.DB != nil {
 		type masterCatRow struct {
 			ID         string `gorm:"column:id"`
+			Type       string `gorm:"column:type"`
 			TargetType string `gorm:"column:target_type"`
 			Name       string `gorm:"column:name"`
 		}
+		var folderRows []masterCatRow
+		if err := database.DB.Table("public.master_categories").
+			Select("id, type, target_type, name").
+			Where("type = ? AND is_active = ?", "REPORT_FOLDER", true).
+			Order("created_at ASC").
+			Find(&folderRows).Error; err == nil {
+			for _, f := range folderRows {
+				if targetType != "" && !strings.EqualFold(f.TargetType, targetType) {
+					continue
+				}
+				exists := false
+				for _, m := range merged {
+					if strings.EqualFold(m.TargetType, f.TargetType) {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					merged = append(merged, models.ReportCategory{
+						ID:             f.ID,
+						ParentCategory: f.Name,
+						TargetType:     f.TargetType,
+						SubCategories:  []models.ReportSubCategory{},
+					})
+				}
+			}
+		}
+
 		var rows []masterCatRow
 		q := database.DB.Table("public.master_categories").
-			Select("id, target_type, name").
+			Select("id, type, target_type, name").
 			Where("type = ? AND is_active = ?", "REPORT", true)
 		if targetType != "" {
 			q = q.Where("LOWER(target_type) = ?", strings.ToLower(strings.TrimSpace(targetType)))
