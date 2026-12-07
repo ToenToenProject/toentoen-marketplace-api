@@ -84,6 +84,7 @@ type Customer struct {
 	AccountID         string    `gorm:"primaryKey" json:"accountId"`
 	Bio               *string   `json:"bio"`
 	BirthDate         *string   `gorm:"type:date" json:"birthDate"`
+	ReferralCode      *string   `gorm:"column:referral_code" json:"referralCode"`
 	LastLatitude      float64   `json:"lastLatitude"`
 	LastLongitude     float64   `json:"lastLongitude"`
 	CreatedAt         time.Time `json:"createdAt"`

@@ -711,10 +711,25 @@ func (r *profileRepository) FindReferralCode(code string) (*models.ReferralUser,
 	err := r.db.Table("operations.users").
 		Where("LOWER(referral_code) = LOWER(?) AND is_active = true", cleanCode).
 		First(&user).Error
-	if err != nil {
-		return nil, err
+	if err == nil {
+		return &user, nil
 	}
-	return &user, nil
+
+	var pubCode struct {
+		Code     string `gorm:"column:code"`
+		IsActive bool   `gorm:"column:is_active"`
+	}
+	if err2 := r.db.Table("public.referral_codes").
+		Select("code, is_active").
+		Where("LOWER(code) = LOWER(?) AND is_active = true", cleanCode).
+		First(&pubCode).Error; err2 == nil {
+		return &models.ReferralUser{
+			ReferralCode: &pubCode.Code,
+			IsActive:     pubCode.IsActive,
+		}, nil
+	}
+
+	return nil, err
 }
 
 

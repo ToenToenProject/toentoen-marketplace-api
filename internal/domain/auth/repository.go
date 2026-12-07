@@ -49,7 +49,11 @@ func (r *authRepository) CreateAccountWithProfile(account *models.Account, role 
 
 		switch role {
 		case "customer":
-			if err := tx.Create(&models.Customer{AccountID: account.AccountID}).Error; err != nil {
+			customerRecord := models.Customer{AccountID: account.AccountID}
+			if account.Customer != nil && account.Customer.ReferralCode != nil {
+				customerRecord.ReferralCode = account.Customer.ReferralCode
+			}
+			if err := tx.Create(&customerRecord).Error; err != nil {
 				return err
 			}
 
@@ -250,8 +254,23 @@ func (r *authRepository) FindReferralCode(code string) (*models.ReferralUser, er
 	err := r.db.Table("operations.users").
 		Where("LOWER(referral_code) = LOWER(?) AND is_active = true", cleanCode).
 		First(&user).Error
-	if err != nil {
-		return nil, err
+	if err == nil {
+		return &user, nil
 	}
-	return &user, nil
+
+	var pubCode struct {
+		Code     string `gorm:"column:code"`
+		IsActive bool   `gorm:"column:is_active"`
+	}
+	if err2 := r.db.Table("public.referral_codes").
+		Select("code, is_active").
+		Where("LOWER(code) = LOWER(?) AND is_active = true", cleanCode).
+		First(&pubCode).Error; err2 == nil {
+		return &models.ReferralUser{
+			ReferralCode: &pubCode.Code,
+			IsActive:     pubCode.IsActive,
+		}, nil
+	}
+
+	return nil, err
 }

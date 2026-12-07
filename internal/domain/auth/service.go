@@ -440,7 +440,7 @@ func (s *authService) Register(input models.RegisterUnifiedInput) error {
 	}
 
 	var cleanRefCode *string
-	if input.Role == "owner" && input.ReferralCode != nil && strings.TrimSpace(*input.ReferralCode) != "" {
+	if (input.Role == "owner" || input.Role == "customer") && input.ReferralCode != nil && strings.TrimSpace(*input.ReferralCode) != "" {
 		code := strings.TrimSpace(*input.ReferralCode)
 		ref, err := s.repo.FindReferralCode(code)
 		if err != nil || !ref.IsActive || ref.ReferralCode == nil || *ref.ReferralCode == "" {
@@ -709,6 +709,11 @@ func (s *authService) VerifyRegisterOTP(input models.VerifyRegisterOTPInput) (st
 
 			if pending.Role == "owner" && pending.ReferralCode != nil && *pending.ReferralCode != "" {
 				account.Owner = &models.Owner{
+					AccountID:    account.AccountID,
+					ReferralCode: pending.ReferralCode,
+				}
+			} else if pending.Role == "customer" && pending.ReferralCode != nil && *pending.ReferralCode != "" {
+				account.Customer = &models.Customer{
 					AccountID:    account.AccountID,
 					ReferralCode: pending.ReferralCode,
 				}
