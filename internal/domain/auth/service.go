@@ -548,6 +548,49 @@ func (s *authService) CheckReferralCode(code string) (*models.CheckReferralRespo
 	}, nil
 }
 
+func (s *authService) resolveSuspendedStatus(account *models.Account) error {
+	if account == nil || account.AccountStatus != "suspended" {
+		return nil
+	}
+	if database.DB == nil {
+		return errors.New("Akun anda sedang ditangguhkan, silakan hubungi support untuk informasi lebih lanjut")
+	}
+
+	var state struct {
+		SuspendPoints  int        `gorm:"column:suspend_points"`
+		SuspendedUntil *time.Time `gorm:"column:suspended_until"`
+	}
+	err := database.DB.Raw(
+		`SELECT suspend_points, suspended_until FROM operations.app_account_suspension_states WHERE account_id = ? LIMIT 1`,
+		account.AccountID,
+	).Scan(&state).Error
+	if err != nil || state.SuspendedUntil == nil {
+		return errors.New("Akun anda sedang ditangguhkan, silakan hubungi support untuk informasi lebih lanjut")
+	}
+
+	now := time.Now()
+	if !now.Before(*state.SuspendedUntil) {
+		_ = s.repo.UpdateAccountStatus(account.AccountID, "active")
+		account.AccountStatus = "active"
+		if account.Role == "owner" {
+			_ = database.DB.Exec(
+				`UPDATE public.businesses SET is_active = true, updated_at = NOW() WHERE account_id = ? AND status != 'deleted'`,
+				account.AccountID,
+			).Error
+		}
+		resetAt := state.SuspendedUntil.AddDate(0, 6, 0)
+		_ = database.DB.Exec(
+			`UPDATE operations.app_account_suspension_states SET suspended_until = NULL, last_suspend_ended_at = ?, cooldown_reset_at = ?, updated_at = NOW() WHERE account_id = ?`,
+			*state.SuspendedUntil, resetAt, account.AccountID,
+		).Error
+		return nil
+	}
+
+	loc := time.FixedZone("WIB", 7*3600)
+	untilStr := state.SuspendedUntil.In(loc).Format("02 Jan 2006 15:04 WIB")
+	return fmt.Errorf("Akun anda sedang ditangguhkan hingga %s (poin suspend %d/3), silakan hubungi support untuk informasi lebih lanjut", untilStr, state.SuspendPoints)
+}
+
 func (s *authService) EvaluateAccountStatus(account *models.Account) string {
 	if account == nil {
 		return "inactive"
@@ -1015,8 +1058,10 @@ func (s *authService) Login(input models.LoginUnifiedInput) error {
 			}
 			if passMatch {
 				if acc.AccountStatus == "suspended" {
-					suspendedOrBannedErr = errors.New("Akun anda sedang ditangguhkan, silakan hubungi support untuk informasi lebih lanjut")
-					continue
+					if suspErr := s.resolveSuspendedStatus(acc); suspErr != nil {
+						suspendedOrBannedErr = suspErr
+						continue
+					}
 				}
 				if acc.AccountStatus == "banned" {
 					suspendedOrBannedErr = errors.New("Akun anda telah diblokir dari platform")
@@ -1076,7 +1121,9 @@ func (s *authService) Login(input models.LoginUnifiedInput) error {
 
 	switch account.AccountStatus {
 	case "suspended":
-		return errors.New("Akun anda sedang ditangguhkan, silakan hubungi support untuk informasi lebih lanjut")
+		if suspErr := s.resolveSuspendedStatus(account); suspErr != nil {
+			return suspErr
+		}
 	case "banned":
 		return errors.New("Akun anda telah diblokir dari platform")
 	}
@@ -1182,7 +1229,9 @@ func (s *authService) VerifyLoginOTP(input models.VerifyLoginOTPInput) (string, 
 	case "banned":
 		return "", nil, errors.New("Akun anda telah diblokir dari platform")
 	case "suspended":
-		return "", nil, errors.New("Akun anda sedang ditangguhkan, silakan hubungi support untuk informasi lebih lanjut")
+		if suspErr := s.resolveSuspendedStatus(account); suspErr != nil {
+			return "", nil, suspErr
+		}
 	default:
 		return "", nil, errors.New("Akun tidak aktif atau sedang dalam proses penghapusan")
 	}
