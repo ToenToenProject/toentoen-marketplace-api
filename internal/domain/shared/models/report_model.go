@@ -24,8 +24,9 @@ type Report struct {
 	TargetID    string     `gorm:"column:target_id;index" json:"target_id"`     // BUS-..., PRD-..., REV-..., CMT-..., PST-...
 	Reason      string     `gorm:"column:reason" json:"reason"`
 	Description *string    `gorm:"column:description" json:"description"`
-	Evidence    []string   `gorm:"column:evidence;serializer:json;default:'[]'" json:"evidence"`
-	Status      string     `gorm:"column:status;default:'pending'" json:"status"`
+	Evidence       []string   `gorm:"column:evidence;serializer:json;default:'[]'" json:"evidence"`
+	TargetSnapshot *string    `gorm:"column:target_snapshot;type:jsonb" json:"target_snapshot,omitempty"`
+	Status         string     `gorm:"column:status;default:'pending'" json:"status"`
 	Priority    string     `gorm:"column:priority;default:'medium'" json:"priority"` // "high" | "medium" | "low"
 	AdminNote   *string    `gorm:"column:admin_note" json:"admin_note"`
 	ResolvedAt  *time.Time `gorm:"column:resolved_at" json:"resolved_at"`
