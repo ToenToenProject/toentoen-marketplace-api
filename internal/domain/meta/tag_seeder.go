@@ -69,7 +69,7 @@ var legacyTagMappings = map[string][]string{
 	"tempat tenang":                   {"quiet-place"},
 }
 
-// SeedMasterCategoriesAndTags performs idempotent upsert of the 20 categories, 9 canonical tag groups,
+// SeedMasterCategoriesAndTags performs idempotent upsert of the 21 categories, 9 canonical tag groups,
 // deduplicated master tags (with key, label_id, label_en), category_tag_rules, legacy business tag migration,
 // Highlights isolation for non-canonical legacy tags, and Meilisearch bulk re-sync.
 func SeedMasterCategoriesAndTags(db *gorm.DB, syncMeili bool) (*TagSeedReport, error) {
@@ -602,6 +602,10 @@ func canonicalCategoryRules() []CategoryRuleSpec {
 		{
 			Slug: "tempat-tinggal", Name: "Tempat Tinggal",
 			TagSlugs: join(paymentBasic, accessWithMusholla),
+		},
+		{
+			Slug: "lainnya", Name: "Lainnya",
+			TagSlugs: join(paymentFull, accessWithMusholla, []string{"reservation-available", "walk-in-available", "pre-order-available", "delivery-available", "pickup-available", "home-service", "on-site-service"}),
 		},
 	}
 }

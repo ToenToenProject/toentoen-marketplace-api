@@ -193,8 +193,6 @@ func (s *service) GetBusinessProfile(businessID, accountID string, sourceType st
 	category := "General"
 	if len(business.Categories) > 0 {
 		category = business.Categories[0].Name
-	} else if business.CustomCategory != nil && strings.TrimSpace(*business.CustomCategory) != "" {
-		category = *business.CustomCategory
 	}
 
 	// Calculate real-time open status locked to WIB (UTC+7).
@@ -266,8 +264,8 @@ func (s *service) GetBusinessProfile(businessID, accountID string, sourceType st
 		BusinessName:      bName,
 		LogoURL:           business.LogoURL,
 		Category:          category,
-		CustomCategory:    business.CustomCategory,
-		CustomTags:        business.CustomTags,
+		CustomCategory:    nil,
+		CustomTags:        []string{},
 		Hashtags:          business.Hashtags,
 		IsOpenNow:         isOpenNow,
 		IsManuallyClosed:  business.IsManuallyClosed,
@@ -396,8 +394,8 @@ func (s *service) GetBookmarks(accountID string) ([]BusinessProfileResponse, err
 			BusinessName:     bName,
 			LogoURL:          business.LogoURL,
 			Category:         category,
-			CustomCategory:   business.CustomCategory,
-			CustomTags:       business.CustomTags,
+			CustomCategory:   nil,
+			CustomTags:       []string{},
 			Hashtags:         business.Hashtags,
 			IsOpenNow:        isOpenNow,
 			IsManuallyClosed: business.IsManuallyClosed,
@@ -1018,7 +1016,7 @@ func (s *service) GetSavedAndWishlistedShops(accountID string, filter string) (S
 			Name:                    bName,
 			LogoURL:                 business.LogoURL,
 			Category:                category,
-			CustomCategory:          business.CustomCategory,
+			CustomCategory:          nil,
 			City:                    business.City,
 			Province:                business.Province,
 			AddressDetail:           business.AddressDetail,

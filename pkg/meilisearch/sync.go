@@ -359,9 +359,7 @@ func BuildBusinessDocument(db *gorm.DB, b *models.Business) MeiliBusinessDocumen
 			categoryNames = append(categoryNames, c.Name)
 		}
 	}
-	if b.CustomCategory != nil && strings.TrimSpace(*b.CustomCategory) != "" {
-		categoryNames = append(categoryNames, strings.TrimSpace(*b.CustomCategory))
-	}
+	// CustomCategory is deprecated; categoryNames only uses master categories.
 	var primaryCatID int64
 	if len(categoryIDs) > 0 {
 		primaryCatID = categoryIDs[0]
@@ -396,11 +394,7 @@ func BuildBusinessDocument(db *gorm.DB, b *models.Business) MeiliBusinessDocumen
 			}
 		}
 	}
-	for _, ct := range b.CustomTags {
-		if trimmed := strings.TrimSpace(ct); trimmed != "" {
-			tagNames = append(tagNames, trimmed)
-		}
-	}
+	// CustomTags is deprecated; only master tags and hashtags are indexed.
 	for _, ht := range b.Hashtags {
 		if trimmed := strings.TrimSpace(ht); trimmed != "" {
 			tagNames = append(tagNames, trimmed)
@@ -504,7 +498,7 @@ func BuildBusinessDocument(db *gorm.DB, b *models.Business) MeiliBusinessDocumen
 		Services:         services,
 		Characteristics:  characteristics,
 		OfferingTypes:    offeringTypes,
-		CustomTags:       b.CustomTags,
+		CustomTags:       []string{},
 		Hashtags:         b.Hashtags,
 		StoreType:       storeType,
 		StoreTypeLabel:  storeTypeLabel,

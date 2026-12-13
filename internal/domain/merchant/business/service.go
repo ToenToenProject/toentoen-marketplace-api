@@ -361,22 +361,7 @@ func (s *businessService) CreateBusiness(ownerID string, input models.CreateBusi
 		}
 	}
 
-	var customCategory *string
-	if input.CustomCategory != nil {
-		cleanCustom := strings.TrimSpace(*input.CustomCategory)
-		if len(cleanCustom) > 100 {
-			return "", errors.New("kategori custom maksimal 100 karakter")
-		}
-		if cleanCustom != "" {
-			customCategory = &cleanCustom
-		}
-	}
-
-	cleanedCustomTags := utils.CleanCustomTags(input.CustomTags)
-	if err := utils.ValidateCustomTags(cleanedCustomTags, 10, 50); err != nil {
-		return "", err
-	}
-
+	// Custom category and custom tags are deprecated; only hashtags support custom values.
 	normalizedHashtags := utils.NormalizeHashtags(input.Hashtags)
 	if err := utils.ValidateHashtags(normalizedHashtags, 10, 30); err != nil {
 		return "", err
@@ -414,7 +399,7 @@ func (s *businessService) CreateBusiness(ownerID string, input models.CreateBusi
 		VerificationStatus: models.BusinessVerificationPending,
 		SubscriptionTier:   "free",
 		BusinessDetails:  toPointerOrNil(input.BusinessDetails),
-		CustomCategory:   customCategory,
+		CustomCategory:   nil,
 		NIB:              toPointerOrNil(input.NIB),
 		Country:          toPointerOrNil(input.Country),
 		Province:         toPointerOrNil(input.Province),
@@ -439,7 +424,7 @@ func (s *businessService) CreateBusiness(ownerID string, input models.CreateBusi
 		BusinessImages:   input.BusinessImages,
 		Certificates:     input.Certificates,
 		SocialWebsites:   input.SocialWebsites,
-		CustomTags:       cleanedCustomTags,
+		CustomTags:       []string{},
 		Hashtags:         normalizedHashtags,
 		
 		IsManuallyClosed: true, // Default toko baru adalah Tutup sampai merchant membukanya
@@ -721,8 +706,8 @@ func (s *businessService) UpdateBusiness(requesterID, businessID string, input m
 
 	hasHoursUpdate := (input.Hours != nil && len(*input.Hours) > 0) || (input.EventSchedules != nil && len(*input.EventSchedules) > 0)
 	hasProfileUpdate := input.LogoURL != nil || input.BusinessImages != nil ||
-		input.CategoryIDs != nil || input.CustomCategory != nil ||
-		input.Tags != nil || input.CustomTags != nil || input.Hashtags != nil ||
+		input.CategoryIDs != nil ||
+		input.Tags != nil || input.Hashtags != nil ||
 		input.BusinessDetails != nil || input.StoreType != nil ||
 		input.Country != nil || input.Province != nil || input.City != nil ||
 		input.AddressDetail != nil || input.Address != nil || input.GoogleMapsLink != nil ||
@@ -833,17 +818,8 @@ func (s *businessService) UpdateBusiness(requesterID, businessID string, input m
 		}
 	}
 
-	if input.CustomCategory != nil {
-		cleanCustom := strings.TrimSpace(*input.CustomCategory)
-		if len(cleanCustom) > 100 {
-			return errors.New("kategori custom maksimal 100 karakter")
-		}
-		if cleanCustom == "" {
-			business.CustomCategory = nil
-		} else {
-			business.CustomCategory = &cleanCustom
-		}
-	}
+	// Custom category is deprecated; clear any legacy value on update.
+	business.CustomCategory = nil
 
 	if input.NIB != nil {
 		cleanNIB := strings.TrimSpace(*input.NIB)
@@ -1001,17 +977,8 @@ func (s *businessService) UpdateBusiness(requesterID, businessID string, input m
 			business.SocialWebsites = *input.SocialWebsites
 		}
 	}
-	if input.CustomTags != nil {
-		if *input.CustomTags == nil {
-			business.CustomTags = []string{}
-		} else {
-			cleaned := utils.CleanCustomTags(*input.CustomTags)
-			if err := utils.ValidateCustomTags(cleaned, 10, 50); err != nil {
-				return err
-			}
-			business.CustomTags = cleaned
-		}
-	}
+	// Custom tags are deprecated; only hashtags support custom values.
+	business.CustomTags = []string{}
 	if input.Hashtags != nil {
 		if *input.Hashtags == nil {
 			business.Hashtags = []string{}
